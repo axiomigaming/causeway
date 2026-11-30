@@ -624,78 +624,86 @@ export function patchNearFade(m: THREE.Material): void {
 }
 
 /**
- * World round 29 (the critic: a cliff face beside the lens read as a smeared, stretched texture). The cliff
- * atlas is ~25 texels a metre over faces 20 m high, its scan box-projected and its streaks stretched
- * twelvefold in the bake: at 2-5 m every texel is a smear. Near the lens the face is re-textured in world
- * space, where every metre has the same density: the atlas keeps its broad light (the shade under each
- * shelf, the moss on it) at half its contrast and none of its hue; the stone's colour and grain come from
- * strata — beds of uneven thickness along the world's level, as the face was built (blender/stage.py
- * _sub_beds), each its own tone and hue, parted by dark seams that wander a little — and from the scan's
- * triplanar grain (the detail term, which also works the normals). By 40 m it is the atlas again.
- * Needs patchWetStone (its world position, normal and noise) on the same material.
+ * World round 30: a per-material dither-out (the jump log once he has cleared it, src/world/obstacles.ts).
+ * The fragment survives where a screen-space dither is under `uLensKeep` (1: whole, 0: gone), so the
+ * piece dissolves without sorting. The material shared by every piece keeps a constant 1 and pays one
+ * uniform compare; a piece that fades draws with its own clone of the material (lensKeepClone), which
+ * shares the program and carries its own uniform. Shadows (the depth material) are untouched.
+ */
+const LENS_KEEP_ONE = { value: 1 };
+export function patchLensKeep(m: THREE.Material): void {
+  const sm = m as THREE.MeshStandardMaterial;
+  if (sm.userData.lensKeepPatched) return;
+  sm.userData.lensKeepPatched = true;
+  const prev = sm.onBeforeCompile;
+  const prevKey = sm.customProgramCacheKey?.bind(sm);
+  // (A plain function: three calls it on the material being compiled, the shared one or a clone.)
+  sm.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
+    prev?.call(this, shader, renderer);
+    shader.uniforms.uLensKeep = (this.userData.lensKeep as { value: number } | undefined) ?? LENS_KEEP_ONE;
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLensKeep;').replace(
+      '#include <alphatest_fragment>',
+      `if (uLensKeep < 1.0) {
+        float lk = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (lk >= uLensKeep) discard;
+      }
+      #include <alphatest_fragment>`,
+    );
+  };
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|lens30`;
+  sm.needsUpdate = true;
+}
+
+/** A clone of a patchLensKeep material that fades on its own: set `.userData.lensKeep.value`. */
+export function lensKeepClone<T extends THREE.Material>(m: T): T {
+  const c = m.clone() as T;
+  c.onBeforeCompile = m.onBeforeCompile;
+  c.customProgramCacheKey = m.customProgramCacheKey;
+  c.userData.lensKeep = { value: 1 };
+  return c;
+}
+
+/**
+ * World round 30: the cliff walls are unwrapped and baked properly now (blender/cliff_surface.py: one island
+ * per sheet, ~31 texels/m on the faces, the beds, their laminae, joints and cracks cut into the relief and
+ * the occlusion baked, no stretched streaks), so the round-29 patch that re-textured them near the lens —
+ * its own strata over the atlas at half contrast, the baked normals two-thirds flattened — is gone: the
+ * bake shows at every distance. What the atlas cannot hold is left to the shader: within ~10 m of the
+ * lens a texel of it is magnified to several pixels, and there the stone takes the laminae a sandstone
+ * has inside every bed (2-5 cm, along the world's level, wavering with the face) as a few hundredths of
+ * value and a faint relief, faded out before they could shimmer. (The scan's triplanar grain, the detail
+ * term, works the near normals as on the other stone.) Needs patchWetStone (its world position and
+ * noise) on the same material.
  */
 const FRAG_CLIFF = /* glsl */ `
 {
   float cd = length(vViewPosition);
-  float nk = 1.0 - smoothstep(22.0, 42.0, cd);
-  cliffNear = nk;
+  float nk = 1.0 - smoothstep(4.0, 10.0, cd);
   if (nk > 0.0) {
-    vec3 at = diffuseColor.rgb;
-    // (Its light from a coarser level of the atlas: the bake's streaks are a texel or two across.)
-    #ifdef USE_MAP
-    vec3 atc = diffuse * texture2D(map, vMapUv, 2.5).rgb;
-    #else
-    vec3 atc = at;
-    #endif
-    float al = max(dot(atc, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
     vec3 p = vWetPos;
-    // Beds: two sets of uneven thickness (a thin one inside a thick one), their seams wandering
-    // a few centimetres with the face.
-    float warp = (pdN(p.xz * 0.11 + 3.7) - 0.5) * 0.7 + (pdN(vec2(p.x + p.z, p.y) * 0.9) - 0.5) * 0.08;
-    float y1 = (p.y + warp) * 1.15;
-    float b1 = floor(y1);
-    float f1 = fract(y1);
-    float y2 = (p.y + warp * 1.3) * 3.1 + pdH(vec2(b1, 4.1)) * 3.0;
-    float b2 = floor(y2);
-    float f2 = fract(y2);
-    float h1 = pdH(vec2(b1, 17.3)), h2 = pdH(vec2(b2, 5.9)), h3 = pdH(vec2(b1, 41.7));
-    float tone = (0.74 + 0.52 * h1) * (0.86 + 0.28 * h2);
-    // Each thick bed its own hue: buff, rust, pale cream (as the bake's palette).
-    vec3 hue = h3 < 0.45 ? vec3(1.48, 0.9, 0.62) : h3 < 0.78 ? vec3(1.62, 0.84, 0.52) : vec3(1.3, 0.98, 0.78);
-    // Seams: dark partings at the thick beds' bases, fainter at the thin ones'.
-    float seam = (1.0 - smoothstep(0.0, 0.07, f1)) * 0.6 + (1.0 - smoothstep(0.0, 0.05, f2)) * 0.3;
-    // (The underside of each thick bed in shade a little way up: the beds read as ledges, not paint.)
-    seam += (1.0 - smoothstep(0.0, 0.25, f1)) * 0.15;
-    // Along each bed the stone varies (weathered and fresh patches), never streaked.
-    float along = pdN(vec2((p.x - p.z) * 0.6, b1 * 3.3)) * 0.6 + pdN(p.xz * 2.3 + p.y * 1.7) * 0.4;
-    tone *= 0.85 + 0.3 * along;
-    // The atlas's broad light (the shade under each shelf) at a third of its contrast, about the face's
-    // middle value; its darkest streaks clamped.
-    float light = pow(clamp(al / 0.057, 0.2, 3.0), 0.33);
-    vec3 st = 0.057 * hue * tone * light * (1.0 - min(seam, 0.75));
-    // Moss on the shelves (what faces the sky, in patches), never in streaks down the face: the bake's
-    // algae streaks — its darkest, greenest texels, stretched twelvefold — were the smear.
-    float mN = pdN(p.xz * 1.3 + p.y * 0.7) * 0.6 + pdN(p.xz * 4.7 - p.y * 2.3) * 0.4;
-    float moss = smoothstep(0.5, 0.85, vWetN.y) * smoothstep(0.42, 0.62, mN);
-    st = mix(st, vec3(0.045, 0.06, 0.022) * (0.8 + 0.5 * mN) * light, moss);
-    diffuseColor.rgb = mix(at, st, nk);
+    float warp = (pdN(p.xz * 0.9 + 3.7) - 0.5) * 0.09 + (pdN(vec2(p.x + p.z, p.y) * 3.1) - 0.5) * 0.02;
+    float y = (p.y + warp) * 26.0;
+    float lam = abs(fract(y) - 0.5) * 2.0;
+    // (Laminae of uneven thickness: every few a stronger parting.)
+    float part = pdH(vec2(floor(y), 3.7));
+    float line = (1.0 - smoothstep(0.0, mix(0.18, 0.4, part), lam)) * mix(0.4, 1.0, step(0.7, part));
+    // (Only where the face is steep: a shelf's top is weathered over.)
+    float steep = 1.0 - smoothstep(0.45, 0.8, abs(vWetN.y));
+    diffuseColor.rgb *= 1.0 - 0.14 * line * nk * steep;
+    cliffNear = line * nk * steep;
   }
 }`;
 
-/**
- * (The bake's streaks are in its normal and occlusion maps as much as in its colour — a face in shade,
- * lit by the sky alone, showed them all the same: near the lens the occlusion is read from a coarse level
- * and halved, and the baked normal relief two-thirds flattened toward the surface's own; the scan's
- * triplanar grain, added after it, carries the surface.)
- */
+/** The laminae as a faint relief: the normal tilted up or down across each parting. */
 const FRAG_CLIFF_NORMAL = /* glsl */ `
-normal = normalize(mix(normal, nonPerturbedNormal, 0.65 * cliffNear));`;
-const CLIFF_AO = THREE.ShaderChunk.aomap_fragment.replace(
-  'float ambientOcclusion = ( texture2D( aoMap, vAoMapUv ).r - 1.0 ) * aoMapIntensity + 1.0;',
-  'float ambientOcclusion = ( mix( texture2D( aoMap, vAoMapUv ).r, texture2D( aoMap, vAoMapUv, 3.0 ).r, cliffNear ) - 1.0 ) * aoMapIntensity * ( 1.0 - 0.5 * cliffNear ) + 1.0;',
-);
+if (cliffNear > 0.0) {
+  vec3 up = normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0));
+  vec3 bn = normal - up * 0.18 * cliffNear;
+  float bl = length(bn);
+  if (bl > 1e-4) normal = bn / bl;
+}`;
 
-/** World round 29: the cliff faces re-textured near the lens (see FRAG_CLIFF). After patchWetStone. */
+/** World round 30: the cliff's near laminae (see FRAG_CLIFF). After patchWetStone. */
 export function patchCliff(m: THREE.Material): void {
   const sm = m as THREE.MeshStandardMaterial;
   if (!sm.isMeshStandardMaterial || sm.userData.cliffRetex) return;
@@ -707,9 +715,8 @@ export function patchCliff(m: THREE.Material): void {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nfloat cliffNear = 0.0;')
       .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAG_CLIFF}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_CLIFF_NORMAL}`)
-      .replace('#include <aomap_fragment>', CLIFF_AO);
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_CLIFF_NORMAL}`);
   };
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|cliff29`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|cliff30`;
   sm.needsUpdate = true;
 }

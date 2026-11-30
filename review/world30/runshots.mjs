@@ -1,0 +1,86 @@
+// World round 30: stills from a staged run through chosen sections (as tools/premium-hunt.mjs stages a
+// round), at given seconds into the run. For the cliffs: a gorge and a cliff section in frame.
+//   CHROME=... URL=http://localhost:5194 node review/world30/runshots.mjs --view desktop --q medium --w 3 \
+//     --sections gorge,cliff,gorge --at 2,4,6 --out dir --tag before
+import { chromium } from 'playwright-core';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+const arg = (k, d) => {
+  const i = process.argv.indexOf(`--${k}`);
+  return i > 0 ? process.argv[i + 1] : d;
+};
+const URL = process.env.URL ?? 'http://localhost:5194';
+const VIEW = arg('view', 'desktop');
+const Q = arg('q', 'medium');
+const W = arg('w', '3');
+const OUT = arg('out', '.');
+const TAG = arg('tag', '');
+const SECTIONS = arg('sections', 'gorge,cliff,gorge').split(',');
+const AT = arg('at', '2,4,6').split(',').map(Number);
+const FPS = 30;
+const [VW, VH] = VIEW === 'phone' ? [390, 844] : [1280, 720];
+mkdirSync(OUT, { recursive: true });
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME ?? '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome',
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
+});
+const mobile = VIEW === 'phone';
+const page = await browser.newPage({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+await page.goto(`${URL}/?qa&q=${Q}&w=${W}&seed=hunt22`, { waitUntil: 'load' });
+await page.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 1800000, polling: 500 });
+await page.evaluate(async (sections) => {
+  const g = window.__game;
+  const ctl = window.__ctl;
+  let s = 0;
+  for (const c of 'cliffs') s = (s * 31 + c.charCodeAt(0)) >>> 0;
+  Math.random = () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  g.autoQuality = false;
+  g.paused = true;
+  ctl.enter();
+  await new Promise((r) => setTimeout(r, 800));
+  g.track.forceNext = [...sections];
+  g.newWorld('setup');
+  await g.toSetup();
+  g.debugStep(1);
+  const st = window.__store;
+  window.__t0 = g.virtualNow + 1100;
+  g.elapsed = () => g.virtualNow - window.__t0;
+  ctl.currentMult = () => (g.virtualNow < window.__t0 ? 100 : Math.max(100, Math.floor(g.live.mult * 100)));
+  ctl.elapsedMs = () => g.virtualNow - window.__t0;
+  const live = { id: 'hunt', stake: 1000, commitment: '0'.repeat(64), runStartsAt: 0, nonce: 7, clientSeed: 'hunt22', autoCashout: null };
+  st.getState().set({ phase: 'lead', live, balance: st.getState().balance - 1000 });
+  g.lead();
+  await new Promise((r) => setTimeout(r, 400));
+  g.debugStep(1.1);
+  st.getState().set({ phase: 'running' });
+}, SECTIONS);
+let t = 1.1;
+const log = [];
+for (const at of AT) {
+  const r = await page.evaluate(({ dt, fps }) => {
+    const g = window.__game;
+    const n = Math.max(1, Math.round(dt * fps));
+    for (let i = 0; i < n; i++) {
+      g.virtualNow += 1000 / fps;
+      g.frame(1 / fps, i === n - 1);
+    }
+    return { sec: g.track.sectionAt?.(g.s)?.type ?? '', s: +g.s.toFixed(1), calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles };
+  }, { dt: at - t, fps: FPS });
+  t = at;
+  await page.waitForTimeout(150);
+  const file = `${OUT}/run-${VIEW}-w${W}-${Q}-${TAG}-t${at}.png`;
+  writeFileSync(file, await page.screenshot({ type: 'png', timeout: 900000 }));
+  log.push({ at, file, ...r });
+  console.log(JSON.stringify(log[log.length - 1]));
+}
+console.log(JSON.stringify({ errors }));
+await browser.close();
