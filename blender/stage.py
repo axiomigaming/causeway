@@ -76,9 +76,12 @@ def cliff_wall(name, seed, length=24.0, height=20.0, depth=7.0, res=0.72):
     for i, z in enumerate(zs):
         for j, y in enumerate(ys):
             V(("f", i, j), Vector((0, y, z)))
+    # World round 30: each face's sheet (0 the face, 1 the top, 2 and 3 the ends), for the cliff's own
+    # unwrap (cliff_surface.py: one island per sheet, cut where they meet). Geometry unchanged.
+    sheet = bm.faces.layers.int.new("sheet")
     for i in range(nz):
         for j in range(ny):
-            bm.faces.new((V(("f", i, j), None), V(("f", i, j + 1), None), V(("f", i + 1, j + 1), None), V(("f", i + 1, j), None)))
+            bm.faces.new((V(("f", i, j), None), V(("f", i, j + 1), None), V(("f", i + 1, j + 1), None), V(("f", i + 1, j), None)))[sheet] = 0
     # Top (z=height): rows x, cols y; x=0 row is the front's top row.
     for k, x in enumerate(xs):
         for j, y in enumerate(ys):
@@ -90,7 +93,7 @@ def cliff_wall(name, seed, length=24.0, height=20.0, depth=7.0, res=0.72):
             b = ("f", nz, j + 1) if k == 0 else ("t", k, j + 1)
             c = ("t", k + 1, j + 1)
             d = ("t", k + 1, j)
-            bm.faces.new((V(a, None), V(d, None), V(c, None), V(b, None)))
+            bm.faces.new((V(a, None), V(d, None), V(c, None), V(b, None)))[sheet] = 1
     # Ends (y = ±L/2): rows z, cols x.
     for s, j in ((-1, 0), (1, ny)):
         for i in range(nz + 1):
@@ -111,7 +114,7 @@ def cliff_wall(name, seed, length=24.0, height=20.0, depth=7.0, res=0.72):
                         return ("t", kx, j)
                     return ("e", s, ii, kx)
                 q = (V(kk(i, k), None), V(kk(i, k + 1), None), V(kk(i + 1, k + 1), None), V(kk(i + 1, k), None))
-                bm.faces.new(q if s > 0 else tuple(reversed(q)))
+                bm.faces.new(q if s > 0 else tuple(reversed(q)))[sheet] = 2 if s < 0 else 3
     bm.normal_update()
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 

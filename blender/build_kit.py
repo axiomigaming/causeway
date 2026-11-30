@@ -21,6 +21,7 @@ from common import reset, bake_group, ensure_uvs_packed_weighted, export_glb, te
 import kit_geo as K
 import materials as M
 import materials_scan as MS
+import cliff_surface as CS
 import obstacle_geo as OG
 import foliage as F
 import setpieces as S
@@ -260,7 +261,8 @@ mats = {
     "bark": (MS.bark("bark"), 2048),
     "statue": (M.stone("statue", moss=0.5, glyphs=False), 2048),
     "flora": (MS.flora("flora"), 1024),
-    "cliff": (MS.cliff("cliff"), 2048),
+    # (World round 30: the cliffs' own unwrap, material and bake: cliff_surface.py.)
+    "cliff": (CS.material("cliff"), 2048),
     "gold": (M.gold("gold"), 1024),
     # Round 11: 1024, not 512: at 512 the thousands of block faces of the pyramids and the face gate
     # packed to islands smaller than a texel and baked to nothing (the gate shipped flat black, then white).
@@ -308,7 +310,7 @@ SRC_HASH = hashlib.sha256(b"".join(open(os.path.join(os.path.dirname(__file__), 
 def group_hash(objs, key, size):
     import numpy as np
     # MAT_TAG: bump when a group's material arguments change in this file (not covered by SRC_HASH).
-    MAT_TAG = {"glyph": "geom-glyphs-r10|ragged-moss-r24", "rock": "scan-r11|texel-moss-r24|tone-r26b", "cliff": "scan-r11|moss-r24|rock-r26", "flora": "moss-r11", "temple": "uvfit-r11", "bark": "grain-r23|texel-moss-r24|pale-roots-r26", "stoneA": "tall-undersides-r11|ragged-moss-r24", "stoneB": "vault-undersides-r11|texel-r24b"}
+    MAT_TAG = {"glyph": "geom-glyphs-r10|ragged-moss-r24", "rock": "scan-r11|texel-moss-r24|tone-r26b", "cliff": f"surface-r30|{CLIFF_SRC}", "flora": "moss-r11", "temple": "uvfit-r11", "bark": "grain-r23|texel-moss-r24|pale-roots-r26", "stoneA": "tall-undersides-r11|ragged-moss-r24", "stoneB": "vault-undersides-r11|texel-r24b"}
     h = hashlib.sha256(f"{SRC_HASH}|{key}|{size}|{FAST}|{MAT_TAG.get(key, '')}".encode())
     OBJ_DIGESTS[key] = {}
     for o in objs:
@@ -328,6 +330,9 @@ def group_hash(objs, key, size):
         OBJ_DIGESTS[key][o.name] = ho.hexdigest()[:16]
     return h.hexdigest()
 
+
+# (World round 30: the cliff group's unwrap, material and bake live in cliff_surface.py.)
+CLIFF_SRC = hashlib.sha256(open(os.path.join(os.path.dirname(__file__), "cliff_surface.py"), "rb").read()).hexdigest()[:12]
 
 # Per-object digests, stored with each cached group: a cache miss logs which pieces changed (some
 # groups re-baked on every run; this names the culprit).
@@ -412,7 +417,11 @@ for key, (mat, size) in mats.items():
         continue
     reuse = bool(REUSE) and key in REUSE_GROUPS and not FAST
     # Margins in texels of the shipped (optimized, halved) atlas stay at 3–4 px.
-    ensure_uvs_packed_weighted(objs, size // Q, margin_px=max(2, (8 if size >= 4096 else 6 if size >= 2048 else 4) // Q))
+    margin = max(2, (8 if size >= 4096 else 6 if size >= 2048 else 4) // Q)
+    if key == "cliff":
+        CS.unwrap(objs, size // Q, margin_px=margin)
+    else:
+        ensure_uvs_packed_weighted(objs, size // Q, margin_px=margin)
     fit_uvs(objs)
     if reuse:
         log(f"reuse {key} ({len(objs)} objects)")
@@ -444,7 +453,10 @@ for key, (mat, size) in mats.items():
         log(f"cached {key} ({len(objs)} objects)")
         continue
     log(f"bake {key} ({len(objs)} objects, {bake_size}px)")
-    bake_group(objs, mat, key, bake_size, ao_samples=6 if FAST else 20, ao_strength=0.6 if key != "rock" else 0.7)
+    if key == "cliff":
+        CS.bake(objs, mat, key, bake_size, ss=1 if FAST else 2, ao_samples=8 if FAST else 32)
+    else:
+        bake_group(objs, mat, key, bake_size, ao_samples=6 if FAST else 20, ao_strength=0.6 if key != "rock" else 0.7)
     cache_group(key, digest)
     log(f"cached {key} for reruns")
 

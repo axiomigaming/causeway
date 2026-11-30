@@ -36,7 +36,9 @@ const SETS = {
     // a 5 m wall; the baked normal maps keep the shading): late-run frames stood at 1.1-1.35M triangles.
     simplify: { ratio: 0.7, error: 0.001 },
     // (World round 24: the bark normal at 1024 — the roots and the jump log, a metre from the lens, bake at 2048.)
-    cap: (name) => (/^flora_(orm|normal)$/.test(name) || /^(rock|statue|bark)_orm$/.test(name) ? 512 : /_(orm|normal)$/.test(name) ? 1024 : 2048),
+    // (World round 30: the cliff normal at 2048 — the re-baked cliffs' relief is what models a face in shade,
+    // and their re-packed atlas saved ~500 KB on this set.)
+    cap: (name) => (/^flora_(orm|normal)$/.test(name) || /^(rock|statue|bark)_orm$/.test(name) ? 512 : name === 'cliff_normal' ? 2048 : /_(orm|normal)$/.test(name) ? 1024 : 2048),
     quality: { color: 74, normal: 62, orm: 60 },
   },
   // Phones also get lighter geometry: at most 0.2 % of a piece's radius of deviation (≈1 cm on a 5 m wall).

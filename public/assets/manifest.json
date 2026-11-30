@@ -1,13 +1,13 @@
 {
   "generated": "npm run assets:optimize (tools/optimize-assets.mjs)",
-  "pipeline": "485f4198b8",
+  "pipeline": "c4c99243b8",
   "sets": {
     "high": {
       "kit": {
         "file": "kit.high.glb",
-        "bytes": 12961092,
-        "v": "b9fd9aec74",
-        "src": "6042f31c76"
+        "bytes": 12645292,
+        "v": "82eeabd35c",
+        "src": "f2f2a5f4c6"
       },
       "runner": {
         "file": "runner.high.glb",
@@ -19,9 +19,9 @@
     "mobile": {
       "kit": {
         "file": "kit.mobile.glb",
-        "bytes": 5747828,
-        "v": "bca7485ae3",
-        "src": "959262cba4"
+        "bytes": 5611508,
+        "v": "83f3cad1d1",
+        "src": "b306a19115"
       },
       "runner": {
         "file": "runner.mobile.glb",
