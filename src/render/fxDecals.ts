@@ -127,14 +127,16 @@ const RING_FRAG = /* glsl */ `
     float wob = 0.012 * sin(ang * 7.0 + vP.z * 30.0) + 0.008 * sin(ang * 13.0 - vP.z * 11.0);
     float R1 = (1.0 - pow(1.0 - t, 2.2)) * 0.92 + wob;
     float R2 = R1 * 0.62;
-    float w = 0.025 + 0.05 * t;
+    // (Anim round 8: a thin bright crest, not a soft white band: from the closest overhead shot the wide
+    // gaussian crest and the boil read as a cloudy disc round the splash.)
+    float w = 0.012 + 0.03 * t;
     float crest = exp(-pow((r - R1) / w, 2.0)) + 0.6 * exp(-pow((r - R2) / (w * 0.8), 2.0));
     float trough = exp(-pow((r - R1 + w * 1.8) / (w * 1.4), 2.0));
     float fade = (1.0 - t) * (1.0 - t) * smoothstep(1.0, 0.85, r);
     // A brief boil of white water at the centre.
     float boil = smoothstep(0.32 * (1.0 - t), 0.0, r) * (1.0 - smoothstep(0.0, 0.35, t));
     vec3 col = mix(vec3(0.16, 0.22, 0.2), vec3(1.0, 0.98, 0.93), clamp(crest + boil, 0.0, 1.0));
-    float a = clamp(crest * 0.75 + trough * 0.22 + boil * 0.85, 0.0, 1.0) * fade * vP.y;
+    float a = clamp(crest * 0.4 + trough * 0.1 + boil * 0.2, 0.0, 1.0) * fade * vP.y;
     if (a < 0.003) discard;
     gl_FragColor = vec4(col * 1.05, a);
     #include <fog_fragment>

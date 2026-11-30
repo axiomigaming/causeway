@@ -38,6 +38,10 @@ const VERT = /* glsl */ `
     vec2 d = a0 - a1;
     float len = length(d);
     vec2 dir = len > 1e-5 ? d / len : vec2(0.0, 1.0);
+    // (Anim round 8: at most a short dash, ~6 widths. From the closest overhead shot a splash's fine drops, a centimetre
+    // wide and streaked over the whole shutter, read as long hard lines radiating from it, like cracks in glass.)
+    len = min(len, w * 6.0);
+    a1 = a0 - dir * len;
     vec2 nrm = vec2(-dir.y, dir.x);
     // position.y: 0 at the head (plus a round cap), 1 at the tail; position.x across (-0.5..0.5).
     vec2 head = a0 + dir * w;
