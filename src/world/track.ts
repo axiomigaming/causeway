@@ -13,7 +13,7 @@ import { LOOKS, type Look } from './look';
 import { foamTime, makeFoamMaterial, makeFoamRing, makeFoamStrip, patchDryClip } from './water';
 import { fallFeet, makeFallsGeometry, makeWaterfallMaterial } from './waterfall';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
-import { causticUniforms, ensureDetailMap, patchBark, patchCliff, patchNearFade, patchWetStone, updateCaustics } from './caustics';
+import { causticUniforms, ensureDetailMap, patchBark, patchCliff, patchLensKeep, patchNearFade, patchWetStone, updateCaustics } from './caustics';
 import { upgradeLeafMaterial } from './foliage';
 import { bakeGrain, placeGrain } from './grain';
 import { makeLilyMaterial, makeMossMaterial } from './moss';
@@ -873,6 +873,7 @@ export class Track {
     }
     this.clearBehind(this.path.length);
     this.obstacles.trim(s);
+    this.obstacles.follow(s);
     // World round 23: pebbles 50 m out are under a pixel each, yet were a tenth of a desktop frame's
     // triangles (130k on a corridor): each section's scatter is drawn only while it is near the runner.
     for (const sec of this.sections) {
@@ -1286,6 +1287,13 @@ function stageKit(kit: Kit): void {
     // (World round 29: the cliff faces re-textured near the lens: see caustics.ts FRAG_CLIFF.)
     if (m && key === 'cliff') patchCliff(m);
   }
+  // World round 30: the re-baked cliff (blender/cliff_surface.py) in the world's light: its faces stand in
+  // their own shade most of the run, and at the bake's value (~0.12 linear) they went near black there.
+  const cliff = kit.mat.get('cliff') as THREE.MeshStandardMaterial | undefined;
+  if (cliff && !cliff.userData.lifted) {
+    cliff.userData.lifted = true;
+    cliff.color.multiplyScalar(1.25);
+  }
   // World round 16: the bark scan bakes very dark (mean albedo ≈ 0.016 linear, a quarter of real bark):
   // in the shade of a canopy the giant roots and trunks went flat black. Lift it to ~0.065 (dark bark).
   const bark = kit.mat.get('bark') as THREE.MeshStandardMaterial | undefined;
@@ -1297,6 +1305,8 @@ function stageKit(kit: Kit): void {
   // (World round 29: along each root, log and limb: see grain.ts.)
   bakeGrain(kit);
   if (bark) patchBark(bark);
+  // (World round 30: and a piece of it may dissolve at the lens — the jump log once cleared: obstacles.ts.)
+  if (bark) patchLensKeep(bark);
   const gold = kit.mat.get('gold') as THREE.MeshStandardMaterial | undefined;
   if (gold && !gold.userData.staged) {
     gold.userData.staged = true;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Kit } from './assets';
 import { frameMatrix, type Path } from './path';
 import { PATH_HALF } from './sections';
+import { lensKeepClone } from './caustics';
 
 /**
  * Round 11: obstacle props for the obstacle director (FX). The world owns their geometry; the director
@@ -37,6 +38,36 @@ export interface Obstacle {
 
 
 const _v = new THREE.Vector3();
+const _c = new THREE.Vector3();
+const _e = new THREE.Vector3();
+
+/**
+ * World round 30 (the coordinator: on desktop the cleared log passed under the lens as a band 23 % of
+ * the frame's height, 21 % on a phone; the chase already rides 2.3 m over its top). Two things:
+ *  - the trunk is laid at 0.75 of its modelled girth (Ø 0.84 m -> 0.63 m, its top 0.58 m: still a trunk
+ *    to vault, knee high on him), its length as modelled; the jump clip clears it by more. (Not thinner:
+ *    the desktop chase rides min(5 x its top, its top + 2.3 m) over the way (game.ts): below a 0.575 m top
+ *    the lens comes down with it and the log is no smaller in the frame.)
+ *  - once he is past it, the log dissolves as it nears the lens (a dither, see caustics.ts
+ *    patchLensKeep): gone by the time it would fill the frame's foot. Only the log: its fern, its
+ *    moss and every other piece stay, and its shadow stays on the slabs.
+ */
+export const LOG_GIRTH = 0.75;
+/** The trunk's underside in log_fallen_0 (y, m): it stays on the slabs when the girth is scaled. */
+const LOG_FOOT = -0.05;
+/**
+ * The fade (opacity 1 - behind * near): `behind` eases in with the route's arc length past the log's
+ * centre line (m: the runner's root rides it; his body, carried ahead by the leap, has his trailing foot
+ * over the log 0.8 m short of it and is clear of it 0.6 m short, see review/world30 stills), `near` as
+ * the log's centre comes within reach of the lens (m). (Measured: from the desktop chase the log is
+ * 3.6-3.9 m from the lens as he clears it and peaked at the frame's foot 0.5-0.7 m past it at 2.9 m;
+ * from a phone's, 2.6-3.1 and 2.0-2.3 m. It leaves the frame ~2 m past.)
+ */
+export const LOG_FADE = { behind: [-0.8, 0.2] as const, near: [5.0, 3.8] as const };
+const smooth = (x: number, a: number, b: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
 export class Obstacles {
   readonly list: Obstacle[] = [];
@@ -149,6 +180,35 @@ export class Obstacles {
     return mesh;
   }
 
+  /** The runner's arc length (Track.update feeds it every frame): what the log's fade is measured from. */
+  private runS = 0;
+  follow(s: number): void {
+    this.runS = s;
+  }
+
+  /**
+   * World round 30: the mesh draws with its own clone of its material, whose opacity is set from the
+   * lens just before each draw (LOG_FADE). Same program as the shared material: no compile, no extra call.
+   */
+  private lensFade(mesh: THREE.Mesh, sAt: number): void {
+    const base = mesh.material as THREE.Material;
+    if (!base?.userData.lensKeepPatched) return;
+    const mat = lensKeepClone(base);
+    const keep = mat.userData.lensKeep as { value: number };
+    mesh.material = mat;
+    mesh.userData.ownMaterial = true;
+    mesh.onBeforeRender = (_r, _s, camera) => {
+      const behind = smooth(this.runS - sAt, LOG_FADE.behind[0], LOG_FADE.behind[1]);
+      if (behind <= 0) {
+        keep.value = 1;
+        return;
+      }
+      _c.copy(mesh.userData.centre as THREE.Vector3).applyMatrix4(mesh.matrixWorld);
+      const d = _c.distanceTo(_e.setFromMatrixPosition(camera.matrixWorld));
+      keep.value = 1 - behind * smooth(d, LOG_FADE.near[0], LOG_FADE.near[1]);
+    };
+  }
+
   /** Place an obstacle across the route at arc length `s`. `seed` varies its dressing (cosmetic). */
   spawn(kind: ObstacleKind, s: number, seed = 0): Obstacle {
     const root = new THREE.Group();
@@ -165,13 +225,17 @@ export class Obstacles {
     let action: Obstacle['action'] = 'jump';
     switch (kind) {
       case 'log': {
-        // The fallen trunk (log_fallen_0: Ø 0.8 m, 7.6 m, lying across), ferns sprouting by it.
+        // The fallen trunk (log_fallen_0: Ø 0.84 m as modelled, 7.6 m, lying across; laid at LOG_GIRTH of
+        // its girth, its underside kept on the slabs), ferns sprouting by it.
+        const k = LOG_GIRTH;
+        const atGirth = (y: number) => LOG_FOOT + (y - LOG_FOOT) * k;
         if (this.kit.geo.has('log_fallen_0')) {
-          this.piece(root, 'log_fallen_0', 0, 0, 0, r(1) < 0.5 ? 0 : Math.PI);
-          this.laid.push({ y: 0.37, thick: 0.84, tilt: 0 });
+          const log = this.piece(root, 'log_fallen_0', 0, LOG_FOOT * (1 - k), 0, r(1) < 0.5 ? 0 : Math.PI, [1, k, k]);
+          if (log) this.lensFade(log, s);
+          this.laid.push({ y: atGirth(0.37), thick: 0.84 * k, tilt: 0 });
         } else this.lay(root, 'jungle_0_trunk', 'y', W + 1.4, 0.75, _v.set(0, 0.33, 0), (r(1) - 0.5) * 0.06, r(2) * 6.28);
         this.piece(root, `fern_${r(3) < 0.5 ? 0 : 1}`, -PATH_HALF + 0.3, 0, 0.5, r(4) * 6.28, 0.7);
-        this.piece(root, 'moss_2', PATH_HALF * (r(5) - 0.5), 0.62, 0, r(6) * 6.28, 0.6);
+        this.piece(root, 'moss_2', PATH_HALF * (r(5) - 0.5), atGirth(0.62), 0, r(6) * 6.28, 0.6);
         break;
       }
       case 'pillar': {
@@ -249,7 +313,10 @@ export class Obstacles {
     const i = this.list.indexOf(o);
     if (i >= 0) this.list.splice(i, 1);
     this.parent.remove(o.root);
-    for (const c of o.root.children as THREE.Mesh[]) c.geometry.dispose();
+    for (const c of o.root.children as THREE.Mesh[]) {
+      c.geometry.dispose();
+      if (c.userData.ownMaterial) (c.material as THREE.Material).dispose();
+    }
   }
 
   /** Drop the ones the run has left behind. */
