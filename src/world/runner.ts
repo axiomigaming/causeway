@@ -50,7 +50,11 @@ export type Obstacle = 'jump_log' | 'leap_gap' | 'slide' | 'vault' | 'turn_cut_L
 export const OBSTACLES: Record<Obstacle, { from: number; to: number; duration: number; takeoff: number; land: number }> = {
   // (Anim round 7: its run-out 6 frames longer, the arms crossing back into the gait before the hand-back; the
   // takeoff and landing are where they were.)
-  jump_log: { from: 0, to: 0.089, duration: 33 / 30, takeoff: 5 / 30, land: 23 / 30 },
+  // (Anim round 8: it hands back on 0.148, the phase its last frame is keyed on (runner_anim.py JL_TO: the right
+  // strike on 24/30 plus 10 frames at the moves' cadence; fitted on the exported clip, 0.148). Taken as 0.089, the
+  // run joined 0.06 of a stride behind the clip, and through the hand-back fade the left foot, striking in it, slid
+  // between the two: 8-9 cm a frame at 5x.)
+  jump_log: { from: 0, to: 0.148, duration: 33 / 30, takeoff: 5 / 30, land: 23 / 30 },
   leap_gap: { from: 0, to: 0.9725, duration: 36 / 30, takeoff: 6 / 30, land: 21 / 30 },
   slide: { from: 0, to: 0.45, duration: 35 / 30, takeoff: 12 / 30, land: 26 / 30 },
   vault: { from: 0, to: 0.5, duration: 31 / 30, takeoff: 5 / 30, land: 23 / 30 },
@@ -1037,6 +1041,10 @@ export class Runner {
       const a = this.actions.get(this.obst.name)!;
       a.timeScale = this.obst.rate;
       if (this.obst.name === 'vault' && a.time >= VAULT_PLANT[0] && a.time < VAULT_PLANT[1]) a.timeScale = vaultPlantRate(this.speed);
+      // Landed, a move's run-out is keyed on the stride at the floor's pace: it keeps the stride's live cadence, not the one the move
+      // started on (nothing after the landing is aligned to the set piece). At the start's rate the floor, still gathering speed, ran
+      // ahead of the planted foot by what it had gained since (blocks5's second leap: 1.3% at its run-out's last strike).
+      else if (O.land > O.takeoff + 0.1 && a.time >= O.land) a.timeScale = obstacleRate(this.cadence);
       if (this.obst.name === 'leap_gap' && a.time >= O.takeoff && a.time < O.land) {
         const nominal = O.land - O.takeoff;
         a.timeScale = nominal / this.obst.flight;

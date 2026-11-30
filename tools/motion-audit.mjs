@@ -45,6 +45,10 @@ const COMPARE = arg('compare', '');
 // as strip-<sequence>.png (frames under --out/strip, deleted once the strip is made unless --keep).
 const STRIP = new Set(arg('strip', '').split(',').filter(Boolean));
 const KEEP = process.argv.includes('--keep');
+// --tail <n>: frames drawn after the last frame that plays one of the --strip clips (default 4; 8 shows a move's hand-back fade whole).
+const TAIL = +arg('tail', 4);
+// --strip-every <n>: draw every nth strip frame only (a long clip reviewed at a lower rate; the flags still see every frame).
+const STRIP_EVERY = +arg('strip-every', 1);
 // --reanalyse: no filming; recompute the flags from the raw samples a previous run saved in --out.
 const REANALYSE = process.argv.includes('--reanalyse');
 const FPS = 30;
@@ -213,6 +217,11 @@ const HELPER = () => {
       f,
       stage: g.stage,
       clip: g.runner.current,
+      // (The playing clip's own time, s: where in a move a frame falls.)
+      ct: r6(g.runner.actions?.get(g.runner.current)?.time ?? -1),
+      // (The mixer's weights over 0.01, each clip's time, and the stride's phase: what the frame is a blend of.)
+      mix: g.runner.mixer ? Object.fromEntries(g.runner.mixer._actions.filter((a) => a.getEffectiveWeight() > 0.01).map((a) => [a.getClip().name, [r6(a.getEffectiveWeight()), r6(a.time)]])) : null,
+      ph: r6(g.runner.phase ?? -1),
       mult: r6(g.live.mult),
       speed: r6(g.speed ?? 0),
       grp: v3(g.runner.root.getWorldPosition(tmp)),
@@ -502,8 +511,55 @@ function analyse(name, frames, meta, signs, opts = {}) {
   // Any joint that judders is reported once as such.
   const jud = new Set(flags.filter((x) => x.type === 'judder').map((x) => x.what.split(' ')[0]));
   const leg = /^(thigh|shin|foot|toe)[LR] snaps/;
-  const kept = flags.filter((x) => !(x.type === 'pop' && x.clip === 'run' && (leg.test(x.what) || jud.has(x.what.split(' ')[0]))));
+  // (Anim round 8) A move's run-in is the stride itself: its first frames are keyed on the tier's own gait
+  // (runner_anim.py run_up) and it starts on a strike, so the striking leg's snap there is the run's own
+  // strike, which the plain run's exemption above covers. Exempted only where it is that and no more: in the
+  // move's run-in (its first frames, before the earliest takeoff at the fastest rate), within a frame of that
+  // foot's touchdown, and no faster than the same joint at the plain run's own touchdowns in this sequence
+  // (+10%). Anything else in a move is judged as before.
+  // (Touchdowns by the stride's own planted height: the lowest the ankle gets in the plain run. A slide or a fall in the
+  // sequence takes the ankle lower than any stance.)
+  const touch = { L: new Set(), R: new Set() };
+  for (const s of ['L', 'R']) {
+    const n = `foot${s}`;
+    const hs = frames.filter((f) => f.clip === 'run' && f.stage === 'run').map((f) => footH(f, n)).filter((x) => x !== null && x > -0.5);
+    const base = hs.length ? Math.min(...hs) : low[n];
+    let up = false;
+    for (const f of frames) {
+      const h = footH(f, n);
+      if (h === null) continue;
+      if (h > base + 0.06) up = true;
+      if (up && h < base + 0.025) {
+        up = false;
+        for (const d of [-1, 0, 1, 2]) touch[s].add(f.f + d);
+      }
+    }
+  }
+  const ref = {};
+  for (let i = 1; i < frames.length; i++) {
+    const f = frames[i];
+    if (f.clip !== 'run' || f.stage !== 'run') continue;
+    for (const j of POP_JOINTS) {
+      const side = /^(thigh|shin|foot|toe)([LR])$/.exec(j)?.[2];
+      if (!side || !touch[side].has(f.f) || idx[j] === undefined) continue;
+      ref[j] = Math.max(ref[j] ?? 0, angle(quat(f.q[idx[j]]), quat(frames[i - 1].q[idx[j]])));
+    }
+  }
+  const MOVES = { jump_log: 5, leap_gap: 6, vault: 5, slide: 12, turn_cut_L: 8, turn_cut_R: 8 };
+  const runIn = new Set();
+  for (let i = 0, k = 0; i < frames.length; i++) {
+    k = i > 0 && frames[i].clip === frames[i - 1].clip ? k + 1 : 0;
+    const to = MOVES[frames[i].clip];
+    if (to !== undefined && k < Math.floor(to / 1.45)) runIn.add(frames[i].f);
+  }
+  const strideStrike = (x) => {
+    const m = /^((thigh|shin|foot|toe)([LR])) snaps/.exec(x.what);
+    return x.type === 'pop' && m && runIn.has(x.f) && touch[m[3]].has(x.f) && ref[m[1]] !== undefined && x.value <= ref[m[1]] * 1.1;
+  };
+  const exempt = flags.filter(strideStrike).map((x) => ({ f: x.f, what: x.what, value: x.value, run: +ref[/^(\w+) /.exec(x.what)[1]].toFixed(1), clip: x.clip }));
+  const kept = flags.filter((x) => !(x.type === 'pop' && x.clip === 'run' && (leg.test(x.what) || jud.has(x.what.split(' ')[0]))) && !strideStrike(x));
   kept.judder = judder;
+  kept.exempt = exempt;
   return kept;
 }
 
@@ -544,6 +600,7 @@ const launch = () =>
 let browser = REANALYSE ? null : await launch();
 let lastErrors = [];
 const judderBy = {};
+const exemptBy = {};
 const allFlags = [];
 const allRanges = [];
 const summary = [];
@@ -560,6 +617,7 @@ for (const name of SEQS) {
     const raw = JSON.parse(readFileSync(`${OUT}/raw-${name}.json`, 'utf8'));
     const flags = analyse(name, raw.frames, raw.meta, raw.signs);
     judderBy[name] = flags.judder;
+    exemptBy[name] = flags.exempt;
     const rg = ranges(flags);
     allFlags.push(...flags);
     allRanges.push(...rg);
@@ -687,8 +745,8 @@ async function filmOn(page, name, S) {
     const smp = await page.evaluate((f) => window.__ma.sample(f), f);
     frames.push(smp);
     if (STRIP.size) {
-      if (STRIP.has(smp.clip)) stripTail = 4;
-      if (stripTail-- > 0) {
+      if (STRIP.has(smp.clip)) stripTail = TAIL;
+      if (stripTail-- > 0 && f % STRIP_EVERY === 0) {
         mkdirSync(`${OUT}/strip`, { recursive: true });
         await page.evaluate(() => window.__ma.draw());
         const file = `${OUT}/strip/${name}-f${String(f).padStart(4, '0')}.jpg`;
@@ -722,6 +780,7 @@ async function filmOn(page, name, S) {
   // Full analysis over the whole window (the per-frame pass saw only a short tail).
   const flags = analyse(name, frames, meta, signs);
   judderBy[name] = flags.judder;
+  exemptBy[name] = flags.exempt;
   const rg = ranges(flags);
   allFlags.push(...flags);
   allRanges.push(...rg);
@@ -790,6 +849,8 @@ for (const s of summary) {
   const jd = judderBy[s.name] ?? {};
   if (Object.keys(jd).length)
     md.push('', `Gait judder (J / J of the joint's curve low-passed at 4× stride / excess; stride ${Object.values(jd)[0].strideHz} Hz): ${Object.entries(jd).map(([j, v]) => `${j} ${v.J.toFixed(2)}/${v.Jlp.toFixed(2)}/${v.excess >= 0 ? '+' : ''}${v.excess.toFixed(2)}`).join(', ')}`);
+  const ex = exemptBy[s.name] ?? [];
+  if (ex.length) md.push('', `Run-in strikes (a move's first frames on the stride, the striking leg at its touchdown, no faster than the plain run's own: not flagged): ${ex.map((x) => `f${x.f} ${x.what} ${x.value.toFixed(0)}° (run ≤ ${x.run}°, ${x.clip})`).join(', ')}`);
   md.push('');
   const rs = allRanges.filter((r) => r.seq === s.name);
   if (!rs.length) md.push('No flags.');

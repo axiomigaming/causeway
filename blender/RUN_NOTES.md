@@ -130,3 +130,19 @@ Every move's run-in (the frames before it leaves the stride) is keyed on the tie
 blended by the gait mix, the copies are the stride the game is running on, so the foot planted at the
 hand-over stays planted and the runtime does not pin it (Runner.start). The landings hand back on the tier's
 stride too; the log jump's landing stance is solved on the floor (hand_back's `stance`).
+
+* The strike at the hand-over. The moves start on a left strike, so their first frame carries the stride's own
+  heel drop: the ankle turns ~28°/frame at the 5x tier, between ~9° frames. In the plain run at the same tier
+  every left strike reads the same (28-32°/frame between 9-12° and 0-5°; motion-audit raw data, log5 and
+  pillar5), and sampled from runner.glb the sprint copy's run-in and the sprint clip differ by under 1.5° at
+  every frame of the strike. It is the stride, not a blend artefact: the critic exempts a leg snap in a move's
+  run-in only at that leg's touchdown and no faster than the plain run's own strikes in the same sequence
+  (+10%), as it exempts the run's (tools/motion-audit.mjs, "Run-in strikes" in its report).
+* Landed, a move's clip keeps the stride's live cadence (Runner.update): its run-out is keyed on the floor's
+  pace, and at the rate the move started with the floor, still gathering speed, ran ahead of the planted foot
+  by what it had gained since (1.3% by blocks5's second leap's last strike: its ball 1.9 cm a frame, now 0.5).
+* The phase a move hands back on (runner.ts OBSTACLES `to`) must be the one its last frame is keyed on: the run
+  joins there and the two cross-fade through a stance. Fitted on the exported clips (the leg bones against
+  the gait clip): leap_gap 0.972, vault 0.500, slide 0.451, jump_log 0.148 (JL_TO). jump_log had 0.089, so the
+  run joined 0.06 of a stride behind the clip and the left foot, striking in the fade, skidded 8-9 cm a frame
+  between the two at 5x (the ankle rising through it, the critic's planted test missed it).

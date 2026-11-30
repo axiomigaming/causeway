@@ -2874,7 +2874,9 @@ def slide_lie(fr):
     c = 1.0 + 0.8 * min(1.0, max(0.0, (21 - fo) / 3.0))  # (back to 1x by the last lying key: the rise starts from it)
     # (The lead leg's bounce comes in over the first lying keys: at full chatter from the first, the heel,
     # still rising off the swing through, was thrown back down 8 cm in a game frame.)
-    cl = c * min(1.0, (fr - SLIDE_LIE + 1) / 3.0)
+    # (Anim round 8: eased in over 6 keys. Over 3, linear, the heel settled onto the stone and was kicked off it again on
+    # the next key: at 20x the lead foot stopped (2 cm a frame), jumped 7-8 cm, and stopped.)
+    cl = c * ease((fr - SLIDE_LIE + 1) / 6.0)
     leg(P, "L", hip=1.24 + cl * 0.04 * math.sin((fo - 4) * 1.1), knee=0.1 + cl * 0.08 * max(0.0, math.sin((fo - 4) * 1.1)), ankle=-0.3 + cl * 0.06 * math.sin((fo - 4) * 0.9))
     leg(P, "R", hip=0.86 + c * 0.03 * math.sin((fo - 4) * 0.8 + 1.0), knee=2.4, ankle=0.3, out=0.9 + c * 0.04 * wob)
     arm(P, "R", fwd=-0.5 + c * 0.06 * math.sin((fo - 4) * 0.9), elbow=0.2 + c * 0.06 * max(0.0, math.sin((fo - 4) * 0.9)), out=0.5, wrist=-0.6, curl=0.3)
@@ -3295,7 +3297,9 @@ def obstacle_clips():
     torso(D, lean=0.38, look=0.45, hp=0.15, hyaw=0.15)
     leg(D, "L", hip=0.6, knee=0.3, ankle=0.0)
     leg(D, "R", hip=0.7, knee=1.6, ankle=0.2)
-    arm(D, "R", fwd=0.4, elbow=1.2, out=0.3, curl=0.45)
+    # (The support arm comes through from the shove, behind him, on its way to the stride's swing: keyed well forward
+    # at the landing (0.4) it swung 86° in the 2.2 frames from the shove, a 60°/frame snap at the top tier.)
+    arm(D, "R", fwd=-0.35, elbow=1.05, out=0.3, curl=0.45)
     arm(D, "L", fwd=-0.1, elbow=1.1, out=0.45, curl=0.45)
     zl = solve_root(D)
     # (The push-off leg folds over ~3 frames, not between two: 20° to 93° in one frame was a snap.)
@@ -3318,7 +3322,7 @@ def obstacle_clips():
     torso(A, lean=0.45, look=0.45, hp=0.2, hyaw=0.05)
     leg(A, "L", hip=0.45, knee=0.75, ankle=-0.15)
     leg(A, "R", hip=0.75, knee=1.6, ankle=0.15)
-    arm(A, "R", fwd=0.7, elbow=1.3, out=0.25, curl=0.45)
+    arm(A, "R", fwd=0.35, elbow=1.3, out=0.25, curl=0.45)
     arm(A, "L", fwd=-0.4, elbow=1.2, out=0.3, curl=0.45)
     hand_back(V_LAND, A, 0.5, V_LAND + 8, f_pose=V_LAND + 2, k0=0.9)
     # The palm on the stone: through the plant the right wrist is held (IK, baked) on the pillar's top,
