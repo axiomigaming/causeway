@@ -37,6 +37,8 @@ const STAKE_LINE_PX = 24;
 const SHAFT_COST = 1.5;
 /** Camera round 7: the ledge hold's cost for foliage filling its whole frame (see pickPit). */
 const LEAF_COST = 2.5;
+/** The result card's column on landscape as estimated before it is up (shares of the width). */
+const CARD_COL_EST: [number, number] = [0.27, 0.72];
 const ease = (x: number) => {
   const t = Math.min(1, Math.max(0, x));
   return t * t * (3 - 2 * t);
@@ -298,8 +300,8 @@ export class CameraRig {
     }
     this.snap(runnerPos, runnerYaw);
   }
-  /** Runs a time-sliced search for its slice of this frame (2.5 ms; qaSteps steps under QA). True once it is done. */
-  private stepJob(job: Generator<void>): boolean {
+  /** Runs a time-sliced search for its slice of this frame (`ms`; qaSteps steps under QA). True once it is done. */
+  private stepJob(job: Generator<void>, ms = 2.5): boolean {
     if (this.qaSteps > 0) {
       for (let i = 0; i < this.qaSteps; i++) if (job.next().done) return true;
       return false;
@@ -307,7 +309,7 @@ export class CameraRig {
     const t0 = performance.now();
     do {
       if (job.next().done) return true;
-    } while (performance.now() - t0 < 2.5);
+    } while (performance.now() - t0 < ms);
     return false;
   }
 
@@ -1414,6 +1416,14 @@ export class CameraRig {
    * composes on the eased subject; keeping him in frame measures the body itself.
    */
   bodyAt: THREE.Vector3 | null = null;
+  /**
+   * Camera round 8: a far end of what brought him down (the toppled pier's broken head; set by the
+   * game, world), framed with him: the landscape result shot stands him on the side of the card's
+   * column that has it outward of him, so it runs out toward the frame's edge, not in behind the card.
+   */
+  sideEnd: THREE.Vector3 | null = null;
+  private sideTmpA = new THREE.Vector3();
+  private sideTmpB = new THREE.Vector3();
   /** Round 18: world positions of the posed limbs (head, hands, feet) to keep in frame, or null. */
   bodyPts: THREE.Vector3[] | null = null;
   /** FX round 21: his body (hips) in a fall into the water, where the root stays at the lip; or null. */
@@ -1492,9 +1502,12 @@ export class CameraRig {
    * from the lens's axis: 0 when centred (portrait, or no column), else on the third beside the
    * result card's column, as keepInFrame composes it.
    */
-  private holdSideAngle(frac = 0.45): number {
+  private holdSideAngle(frac = 0.45, ahead = false): number {
     const c = this.camera;
-    const col = this.uiCol;
+    // (Camera round 8: `ahead`, for a hold chosen before the card is up: on landscape the card's
+    // column as keepInFrame estimates it until then — the column reported ahead of the card is the
+    // dock's, the full width, and a ledge hold chosen against it was chosen for a centred frame.)
+    const col = ahead && c.aspect > 1.15 && !(this.uiCol && this.uiCol[1] - this.uiCol[0] < 0.62) ? CARD_COL_EST : this.uiCol;
     if (!(c.aspect > 1.15 && col && col[1] - col[0] < 0.62)) return 0;
     const [l, r] = col;
     // (Either side of the column: pickHold chooses; this is the larger of the two.)
@@ -1624,7 +1637,26 @@ export class CameraRig {
   /** 0..1: how far the ledge's shot stands at its hold over the broken edge (read by the game). */
   pitK = 0;
   /** QA: how the ledge's last hold search went. */
-  pitDebug: { cands: number; tried: number; corridor: number; blocked: number; hidden: number; found: string } | null = null;
+  pitDebug: { cands: number; tried: number; corridor: number; blocked: number; hidden: number; found: string; frames: number } | null = null;
+  /**
+   * Camera round 8 (critic, world 7's ledge on desktop: the hold differed between runs of the same
+   * fall — ~1 m back at 1.7 m, or out over the hole at 2.2 m). Its search ran from the moment he
+   * landed, a slice of wall time a frame, while the slabs and fragments were still falling round him
+   * and while the result card came in (which narrows the corridor the lens may stand in): each
+   * candidate was judged against the world as it happened to be on the frame its turn came. Now the
+   * game says when the trough has settled (the big pieces at rest, or a fixed time after he lands:
+   * pitSettled); the search starts then, against the pieces as they lie at that moment (holdFreeze),
+   * the corridor as it will be with the card up (holdConstrain) and the card's column as it will
+   * stand, and its choice is taken only once it has finished: the same place whatever the frame rate.
+   */
+  pitSettled = false;
+  /** Set by the game: true freezes what holdSight/holdBlocked test against (as it is now), false releases it. */
+  holdFreeze: (on: boolean) => void = () => {};
+  /** Set by the game: the corridor the result shot keeps to once the card is up (see constrain). */
+  holdConstrain: (p: THREE.Vector3) => void = (p) => this.constrain(p);
+  /** True once the ledge's hold is chosen; pitView is then the level direction from it to him. */
+  pitChosen = false;
+  readonly pitView = new THREE.Vector3();
   private pitFor: object | null = null;
   private pitJob: Generator<void> | null = null;
   private pitSearched = false;
@@ -1650,14 +1682,20 @@ export class CameraRig {
     if (this.crashShot !== 'ledge' || !L) {
       this.pitK = 0;
       if (!L) this.pitFor = null;
+      if (this.pitJob) {
+        this.pitJob = null;
+        this.holdFreeze(false);
+      }
       return;
     }
     const f = this.tmp4.copy(L.fwd).setY(0).normalize();
     if (this.pitFor !== L) {
       // (As composed until the search has run: a metre behind the edge, out on the open side, 2.2 m up.)
       this.pitFor = L;
+      if (this.pitJob) this.holdFreeze(false);
       this.pitJob = null;
       this.pitSearched = false;
+      this.pitChosen = false;
       this.holdSign = 0;
       this.pitPos.copy(L.pos).addScaledVector(f, -1.0).add(this.tmp3.set(-f.z, 0, f.x).multiplyScalar(0.5 * (s || 1))).setY(L.pos.y + 2.2);
     }
@@ -1667,16 +1705,28 @@ export class CameraRig {
       for (const b of this.bodyPts) body.add(b);
       body.divideScalar(this.bodyPts.length);
     } else body.copy(subj).setY(subj.y + 0.9);
-    // Once he is down (the debris has landed with him), the search, started once, a few ms a frame.
-    if (this.closeIn > 0 && !this.pitSearched) {
+    // Once he is down and the trough has settled round him (see pitSettled), the search, started
+    // once, a few ms a frame, against the world as it lies then.
+    if (this.closeIn > 0 && this.pitSettled && !this.pitSearched) {
       this.pitSearched = true;
       this.pitAim.copy(subj).setY(L.bedY + 0.3);
       // (His body as it lies: head, feet and hands as posed — the game's limbs, head first — and his hips.)
       const pts = (this.bodyPts ?? []).filter((_, i) => i < 3 || i >= 5).map((b) => b.clone());
       pts.push(this.pitAim.clone());
-      this.pitJob = this.pickPit(L, this.pitAim.clone(), pts, this.holdSideAngle(FALLEN_FRAC), s || 1);
+      this.holdFreeze(true);
+      this.pitJob = this.pickPit(L, this.pitAim.clone(), pts, this.holdSideAngle(FALLEN_FRAC, true), s || 1);
     }
-    if (this.pitJob && this.stepJob(this.pitJob)) this.pitJob = null;
+    if (this.pitJob) {
+      if (this.pitDebug) this.pitDebug.frames++;
+      if (this.stepJob(this.pitJob, 4)) {
+        this.pitJob = null;
+        this.holdFreeze(false);
+        this.pitChosen = true;
+        this.pitView.copy(this.pitAim).sub(this.pitPos).setY(0);
+        if (this.pitView.lengthSq() < 1e-6) this.pitView.copy(f);
+        this.pitView.normalize();
+      }
+    }
     const k = ease(T / 0.85);
     this.pitK = k;
     if (k < 0.001) return;
@@ -1739,8 +1789,13 @@ export class CameraRig {
           }
     cands.sort((x, y) => x.cost - y.cost);
     let best = Infinity;
-    const dbg = (this.pitDebug = { cands: cands.length, tried: 0, corridor: 0, blocked: 0, hidden: 0, found: '' });
+    const dbg = (this.pitDebug = { cands: cands.length, tried: 0, corridor: 0, blocked: 0, hidden: 0, found: '', frames: 0 });
     const seen = new Map<string, number>();
+    // (Camera round 8: kept here until the search ends — taken as each better place was found, the
+    // lens set off toward places it then left a few frames on.)
+    const bestPos = new THREE.Vector3().copy(this.pitPos);
+    let bestSign = 0;
+    let bestFound = '';
     let fallHidden = Infinity;
     let fallSign = 0;
     const fallPos = new THREE.Vector3();
@@ -1751,7 +1806,7 @@ export class CameraRig {
       const { b, lat, h, axis, dep, sign } = cd;
       p.copy(L.pos).addScaledVector(f, -b).addScaledVector(right, lat).setY(floorY + h);
       q.copy(p);
-      this.constrain(q);
+      this.holdConstrain(q);
       if (q.distanceToSquared(p) > 0.01) {
         dbg.corridor++;
         continue;
@@ -1804,27 +1859,33 @@ export class CameraRig {
       // left): foliage crossing the frame — the leaf cards the solids leave out — on a 4 x 3 grid of
       // sight lines over the whole frame, out to 8 m, the nearer the more (a frond a metre off is a
       // black blot; at 7 m, the place's dressing).
+      // (Camera round 8: on a 6 x 4 grid — 12 lines passed between the clumps on the trough's edge.)
       let leaf = 0;
-      for (const gx of [-0.85, -0.3, 0.3, 0.85])
-        for (const gy of [-0.7, 0, 0.7]) {
-          if (cost + LEAF_COST * (leaf / 12) >= best) break;
+      for (const gx of [-0.88, -0.53, -0.18, 0.18, 0.53, 0.88])
+        for (const gy of [-0.75, -0.25, 0.25, 0.75]) {
+          if (cost + LEAF_COST * (leaf / 24) >= best) break;
           d.copy(ax).addScaledVector(rt, gx * tanH).addScaledVector(up, gy * tanV).normalize();
           const hit = this.holdLeaf(p, q.copy(p).addScaledVector(d, 8));
           if (hit !== null) leaf += Math.min(1, 1.25 - hit / 8);
         }
-      cost += LEAF_COST * (leaf / 12);
+      cost += LEAF_COST * (leaf / 24);
       if (cost < best - 1e-6) {
         best = cost;
-        this.pitPos.copy(p);
-        this.holdSign = sign;
-        dbg.found = `b${b} lat${lat} h${h} s${sign} hid${hidden} cost${cost.toFixed(2)} crowd${hits.toFixed(1)} leaf${leaf.toFixed(1)} dep${dep.toFixed(2)} wash${cd.wash.toFixed(2)}`;
+        bestPos.copy(p);
+        bestSign = sign;
+        bestFound = `b${b} lat${lat} h${h} s${sign} hid${hidden} cost${cost.toFixed(2)} crowd${hits.toFixed(1)} leaf${leaf.toFixed(1)} dep${dep.toFixed(2)} wash${cd.wash.toFixed(2)}`;
       }
     }
     if (best === Infinity && fallHidden < Infinity) {
-      this.pitPos.copy(fallPos);
-      this.holdSign = fallSign;
-      dbg.found = `fallback hid${fallHidden}`;
+      bestPos.copy(fallPos);
+      bestSign = fallSign;
+      bestFound = `fallback hid${fallHidden}`;
     }
+    if (best < Infinity || fallHidden < Infinity) {
+      this.pitPos.copy(bestPos);
+      this.holdSign = bestSign;
+    }
+    dbg.found = bestFound;
   }
 
   private keepInFrame(runnerPos: THREE.Vector3, dt = 1 / 60, rdt = dt): void {
@@ -1841,7 +1902,7 @@ export class CameraRig {
     let sideWant = 0;
     // (Ahead of the card the column reported is the dock's, the full width: the card's own, centred
     // and about 45% wide on landscape, is taken until it is up.)
-    const col: [number, number] | null = this.revealK < 0.01 && this.revealSoon ? [0.27, 0.72] : this.uiCol;
+    const col: [number, number] | null = this.revealK < 0.01 && this.revealSoon ? CARD_COL_EST : this.uiCol;
     if (result > 0.01 && c.aspect > 1.15 && col) {
       const [l, r] = col;
       if (r - l < 0.62) {
@@ -1856,7 +1917,13 @@ export class CameraRig {
         // line, he is the near end of that line.)
         let right = rightRoom > leftRoom;
         if (this.sideK >= 0.02) right = this.sideRight;
-        else if (this.mode === 'cashout' && Math.abs(rightRoom - leftRoom) < 0.08) {
+        else if (this.mode === 'crash' && this.sideEnd) {
+          c.updateMatrixWorld();
+          const inv = this.tmpInv.copy(c.matrixWorld).invert();
+          const e = this.sideTmpA.copy(this.sideEnd).applyMatrix4(inv);
+          const b = this.sideTmpB.copy(runnerPos).applyMatrix4(inv);
+          if (e.z < -0.3 && b.z < -0.3) right = e.x / -e.z > b.x / -b.z;
+        } else if (this.mode === 'cashout' && Math.abs(rightRoom - leftRoom) < 0.08) {
           const dx = runnerPos.x - c.position.x;
           const dz = runnerPos.z - c.position.z;
           const bearing = Math.atan2(dx * this.right.x + dz * this.right.z, dx * this.fwd.x + dz * this.fwd.z);
@@ -2035,7 +2102,8 @@ export class CameraRig {
         // (Camera round 7: beside the column, the width there is from the frame's margin to the
         // column's, which the pan keeps clear: the trip's drum reached in behind the dock.)
         const uc = this.uiCol;
-        const besideW = uc && uc[1] - uc[0] < 0.62 ? Math.max(0.3, this.sideX > 0 ? mx - (uc[1] * 2 - 1 + 0.04) : uc[0] * 2 - 1 - 0.04 + mx) : 0.6;
+        const cm = this.colMargin();
+        const besideW = uc && uc[1] - uc[0] < 0.62 ? Math.max(0.3, this.sideX > 0 ? mx - (uc[1] * 2 - 1 + cm) : uc[0] * 2 - 1 - cm + mx) : 0.6;
         const needH = (m.right - m.left) / ((side > 0.5 ? besideW : 2 * mx) * tanH * 0.92);
         const k = Math.max(needV, needH);
         if (k > 1) want = Math.min(3.5, m.depth * (k - 1));
@@ -2153,16 +2221,39 @@ export class CameraRig {
       let pMax = Math.atan(mT) - Math.atan(m.right);
       // Camera round 7: nor a limb in behind the card's column (card above, dock below: the trip's
       // fallen runner lay half behind the dock).
-      const col = this.uiCol;
-      if (col && side > 0.5 && col[1] - col[0] < 0.62) {
-        if (this.sideX > 0) pMin = Math.max(pMin, Math.atan((col[1] * 2 - 1 + 0.04) * tanH) - Math.atan(m.left));
-        else pMax = Math.min(pMax, Math.atan((col[0] * 2 - 1 - 0.04) * tanH) - Math.atan(m.right));
+      // (Camera round 8, critic, desktop ledge in world 3: and from the pan's start — ahead of the card,
+      // against its estimated column — not only once the card was half in: he lay where it landed,
+      // his hand on its edge.)
+      const col = this.revealK < 0.01 && this.revealSoon ? CARD_COL_EST : this.uiCol;
+      if (col && this.sideK > 0.5 && col[1] - col[0] < 0.62) {
+        const cm = this.colMargin();
+        if (this.sideX > 0) pMin = Math.max(pMin, Math.atan((col[1] * 2 - 1 + cm) * tanH) - Math.atan(m.left));
+        else pMax = Math.min(pMax, Math.atan((col[0] * 2 - 1 - cm) * tanH) - Math.atan(m.right));
       }
       if (pMin <= pMax) pan = THREE.MathUtils.clamp(pan, pMin, pMax);
     }
     // (Round 20: about the world's vertical. About the lens's own Y, a pan on a shot looking down
     // (the crash close-in) rolled the horizon by up to ~25°.)
-    if (Math.abs(pan) > 1e-4) c.rotateOnWorldAxis(WORLD_UP, pan);
+    // (Camera round 8, critic, desktop ledge in world 3: his hand on the card's edge for seconds. A
+    // turn about the world's vertical carries what lies on the view's axis across the frame by only
+    // the cosine of the lens's pitch of it: looking 45° down at the ledge, the pan beside the card
+    // came 0.7 of the way, and its limit off the card's column held at 0.02, not 0.08. Beside the card
+    // the pan is turned over that cosine, so he goes where it was measured to put him. Elsewhere the
+    // margins' small corrections stay as they were tuned: in full on a phone's pillar close-in, the
+    // recoil's flung hand reached the frame's edge.)
+    if (Math.abs(pan) > 1e-4) {
+      c.getWorldDirection(this.tmp);
+      const cp = Math.max(0.5, Math.hypot(this.tmp.x, this.tmp.z));
+      c.rotateOnWorldAxis(WORLD_UP, pan / lerp(1, cp, this.sideK));
+    }
+  }
+  /**
+   * How far (NDC) the figure's outermost bone stays off the card's column beside it. Camera round 8
+   * (critic, desktop ledge in world 3: his hand on the card's edge): a fallen man's hand or boot reaches
+   * a hand's breadth past its bone, and his limbs move after the lens has settled — 0.08 for a fall.
+   */
+  private colMargin(): number {
+    return this.mode === 'crash' ? 0.08 : 0.04;
   }
   private limbPrev: (THREE.Vector3 | null)[] = [];
   private limbVel: (THREE.Vector3 | null)[] = [];

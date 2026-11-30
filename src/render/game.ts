@@ -106,6 +106,12 @@ const LEDGE_RUN = 0.5;
 /** How far behind him the floor goes with it (m): the close-in's lens comes down into the open
  *  trough there, not under floor that still stands. */
 const LEDGE_BACK = 2.4;
+/** Camera round 8: the ledge's hold is chosen once the trough has settled, from this long after he lands (world s)… */
+const LEDGE_SETTLE_MIN = 0.15;
+/** …and no later than this, whatever still moves (the hold must be reached before the card lands). */
+const LEDGE_SETTLE_MAX = 0.4;
+/** Camera round 8: the ledge's shaft is set down this long after he lands if the hold is not chosen by then. */
+const LEDGE_SHAFT_LATE = 2;
 /** Fill light in the undercroft: the stone's albedo added as emission (out of the sun down there,
  *  the masonry, the floor and his body ran together brown on brown). (World round 29: the bounce of
  *  the sun shaft off the floor and walls, stronger — the desktop end shot in a dark stone world was
@@ -287,6 +293,10 @@ export class Game {
     this.rig.holdSight = (a, b) => this.holdSight(a, b);
     this.rig.holdBlocked = (p) => this.holdBlocked(p);
     this.rig.holdLeaf = (a, b) => this.leafSight(a, b);
+    // (Camera round 8: the ledge's hold is chosen against the corridor as it will be with the card
+    // up, and against the trough as it lay when it settled: see CameraRig.pitSettled.)
+    this.rig.holdConstrain = (p) => this.corridor(p, 1);
+    this.rig.holdFreeze = (on) => this.freezeHold(on);
   }
 
   static async create(canvas: HTMLCanvasElement, quality: QualityLevel, onProgress: (p: number, label: string) => void): Promise<Game> {
@@ -845,6 +855,8 @@ export class Game {
     this.live.mult = mult / 100;
     this.stopProf = null;
     this.ledgeDown = false;
+    this.ledgeShaft = null;
+    this.ledgeLandAt = null;
     const sec = this.track.sectionAt(this.s);
     // Round 20 (crash director): the section's own hazards, widened by what any floor can stage:
     // where the floor can cave in, it may drop him onto the stone course below instead of into
@@ -1533,6 +1545,7 @@ export class Game {
    * current (QA steps the game without drawing it, and only a draw updates them).
    */
   private holdPieces(): THREE.Mesh[] {
+    if (this.holdFrozen) return this.holdFrozen;
     const out = this.holdMeshes;
     if (this.holdStamp === this.worldT && out.length) return out;
     this.holdStamp = this.worldT;
@@ -1552,6 +1565,28 @@ export class Game {
   }
   private holdMeshes: THREE.Mesh[] = [];
   private holdStamp = -1;
+  /**
+   * Camera round 8: the pieces as they lay when a held shot's search began (stand-ins sharing their
+   * geometry, at the pose they had then), while it runs — see CameraRig.pitSettled; or null.
+   */
+  private holdFrozen: THREE.Mesh[] | null = null;
+  private freezeHold(on: boolean): void {
+    if (!on) {
+      this.holdFrozen = null;
+      return;
+    }
+    this.holdFrozen = null;
+    this.holdStamp = -1;
+    this.holdFrozen = this.holdPieces().map((m) => {
+      if ((m as THREE.InstancedMesh).isInstancedMesh) return m;
+      const c = new THREE.Mesh(m.geometry, m.material);
+      c.name = m.name;
+      c.matrixAutoUpdate = false;
+      c.matrixWorldAutoUpdate = false;
+      c.matrixWorld.copy(m.matrixWorld);
+      return c;
+    });
+  }
   private holdBox = new THREE.Box3();
   private holdDir = new THREE.Vector3();
   private holdTo = new THREE.Vector3();
@@ -1611,8 +1646,42 @@ export class Game {
         for (const h of o.hits) if (best === null || h.distance < best) best = h.distance;
       }
     }
+    // Camera round 8 (QA: in world 7 this read 0 where foliage crossed the ledge's frame): and the
+    // foliage of the set pieces — the ferns by a fallen trunk, the vines on a lintel, the bush on a
+    // leaning tree. They stand on the way itself, nearest the lens, and are no section's props: the
+    // test above never saw them.
+    for (const m of this.setLeaves()) {
+      if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+      this.occlSphere.copy(m.geometry.boundingSphere!).applyMatrix4(m.matrixWorld);
+      if (!o.ray.intersectsSphere(this.occlSphere)) continue;
+      o.rc.set(a, o.dir);
+      o.rc.far = len;
+      o.hits.length = 0;
+      m.raycast(o.rc, o.hits);
+      for (const h of o.hits) if (best === null || h.distance < best) best = h.distance;
+    }
     return best;
   }
+  /** Camera round 8: the leaf meshes of the set pieces within 25 m of him (world matrices current). */
+  private setLeaves(): THREE.Mesh[] {
+    const out = this.setLeafMeshes;
+    if (this.setLeafStamp === this.worldT) return out;
+    this.setLeafStamp = this.worldT;
+    out.length = 0;
+    for (const r of this.obstacles.groundPieces(this.s - 25, this.s + 25, this.setLeafTmp, true)) {
+      r.updateWorldMatrix(true, true);
+      r.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (!m.isMesh || !m.visible || !m.geometry || !m.name.startsWith('obstacle|')) return;
+        const key = this.kit.matOf.get(m.name.slice(9));
+        if (key === 'leaf' || key === 'flora') out.push(m);
+      });
+    }
+    return out;
+  }
+  private setLeafMeshes: THREE.Mesh[] = [];
+  private setLeafStamp = -1;
+  private setLeafTmp: THREE.Object3D[] = [];
   private leafCache = new WeakMap<object, { geo: THREE.BufferGeometry; world: THREE.Matrix4; inv: THREE.Matrix4 }[]>();
 
   /** Would a held lens at `p` stand in or right against something solid (within ~0.5 m)? */
@@ -1692,7 +1761,7 @@ export class Game {
   /** QA: pin the camera in the runner's frame (along, lat, up, look height, fov) after the rig. */
   debugPin: { along: number; lat: number; up: number; lookUp: number; fov: number; lookAlong?: number; lookLat?: number } | null = null;
 
-  private corridor(p: THREE.Vector3): void {
+  private corridor(p: THREE.Vector3, cardK = this.rig.revealK): void {
     if (!this.track || !this.runner) return;
     const rp = this.runner.root.position;
     const ry = this.runner.root.rotation.y;
@@ -1708,12 +1777,12 @@ export class Game {
     let lim = h < top ? PATH_HALF - 0.3 : walls === 'none' ? PATH_HALF + 0.4 : Infinity;
     // Round 17: the result shot stays over the way (its orbit swung out over the parapet, into
     // whatever stands beyond it, and the band under the card filled with masonry).
-    if ((this.stage === 'cashout' || this.stage === 'crash') && this.rig.revealK > 0.05) {
-      lim = Math.min(lim, PATH_HALF + 0.3 + 8 * (1 - this.rig.revealK) ** 2); // eased in with the card
+    if ((this.stage === 'cashout' || this.stage === 'crash') && cardK > 0.05) {
+      lim = Math.min(lim, PATH_HALF + 0.3 + 8 * (1 - cardK) ** 2); // eased in with the card
       // Camera round 2 (QA hunt, the rockfall's end shot): between walls the held result shot keeps
       // ≥ 1.1 m off the wall. At 0.3 m a blurred block of it filled 45 % of the frame for five
       // seconds beside the card, the runner small at the other edge. (Eased in with the card too.)
-      if (h < top) lim = Math.min(lim, PATH_HALF - 0.3 - 0.8 * Math.min(1, this.rig.revealK * 1.5));
+      if (h < top) lim = Math.min(lim, PATH_HALF - 0.3 - 0.8 * Math.min(1, cardK * 1.5));
     }
     if (Math.abs(lat) > lim) {
       const d = Math.sign(lat) * lim - lat;
@@ -2137,17 +2206,22 @@ export class Game {
         // (Off to his side by about 1 m only: further, the lens was outside the open trough's
         // footprint, and the guard held it over the floor above, looking down from 3 m.)
         this.rig.closeSide = 0.75;
-        // A shaft of sun down through the hole onto him, steep (through the hole, never through a
-        // wall), with dust turning in it.
+        // A shaft of sun down through the hole, steep (through the hole, never through a wall), with
+        // dust turning in it. Camera round 8 (critic, world 7's ledge on desktop: the shaft lay across
+        // his torso): set down once the lens's hold is chosen, just beyond him as the lens sees him
+        // (see placeLedgeShaft) — it stands up behind him, lighting the stone he lies on, never over
+        // him. The light comes up meanwhile.
         const sd = this.sunDir;
         const along = sd.x * h.fwd.x + sd.z * h.fwd.z;
         const dir = h.fwd.clone().multiplyScalar(0.55 * along).setY(1).normalize();
-        this.cine.beams.add(p.clone().setY(bedY), dir, 1.3, 1, 9);
-        this.cine.beams.add(p.clone().setY(bedY).addScaledVector(h.fwd, 0.25), dir, 0.8, 0.8, 9);
+        this.ledgeShaft = { at: this.worldT, body: p.clone().setY(bedY), fwd: h.fwd.clone(), dir, foot: null };
+        this.ledgeLandAt = this.worldT;
         this.cine.beams.level = 1;
         for (let k = 0; k < 60; k++) {
           this.later(0.2 + k * 0.1, () => {
-            const q = p.clone().addScaledVector(dir, r.range(0.4, 2.6)).add(new THREE.Vector3(r.range(-0.35, 0.35), 0, r.range(-0.35, 0.35)));
+            const S = this.ledgeShaft;
+            if (!S?.foot) return;
+            const q = S.foot.clone().addScaledVector(S.dir, r.range(0.4, 2.6)).add(new THREE.Vector3(r.range(-0.35, 0.35), 0, r.range(-0.35, 0.35)));
             this.particles.burst(q, 2, { spread: 0.3, up: 0.05, speed: 0.08, size: 0.03, life: 2.6, color: MOTE, alpha: 0.9, gravity: 0.04, drag: 1.5, grow: 0 });
           });
         }
@@ -2681,7 +2755,12 @@ export class Game {
       this.later(tPlay, () => {
         this.setStop(this.s + HALT);
         this.runner.play(clip, 0.25);
-        crashCam();
+        // (Camera round 8, critic, desktop pillar: seen from the side its head fell to, the pier's
+        // broken end lay right by the lens, a dark block filling the frame's edge beside the card, and
+        // reached past the frame. On a wide screen the close-in comes in on the side of its foot: the
+        // pier runs away from the lens to its broken end beyond him, both in the free side.)
+        if (!trip && this.rig.camera.aspect > 1.15) this.rig.setMode('crash', { side, shot, variant: st.variant, epic: e });
+        else crashCam();
         // (Straight from the chase into the close-in: the crash shot's own framing first stood
         // back for ~0.3 s, a retreat before the move in.)
         this.rig.closeNow();
@@ -2782,6 +2861,10 @@ export class Game {
         // (Camera round 7: nearer again on a desktop — at 1.45 he measured 20 % of the frame against the
         // check's 19.5 % floor; with the pier's top beside him now part of the subject, see the framing.)
         this.rig.closeIn = trip || this.rig.camera.aspect < 1 ? 1 : 1.75;
+        // (Camera round 8, critic, desktop pillar: from 1.2 m up the pier lying across the way stood
+        // up in the frame as a dark wall beside the card. Half a metre higher on a wide screen it lies
+        // on the floor in the frame: its top lit, its broken head end read as an end.)
+        if (!trip && this.rig.camera.aspect > 1.15) this.rig.closeUp = 0.5;
         if (!trip) this.sounds.event?.('body_slam', palms ? 0.5 : 0.9);
       });
       if (trip) {
@@ -3051,6 +3134,7 @@ export class Game {
   private pinBlock: { mesh: THREE.Mesh; rest: THREE.Vector3; fall: number; t: number; T: number } | null = null;
   private pinBox = new THREE.Box3();
   private pinPts: THREE.Vector3[] = [];
+  private pinEnd: THREE.Vector3 | null = null;
   private pinA = new THREE.Vector3();
   private pinB = new THREE.Vector3();
   private pinC = new THREE.Vector3();
@@ -3654,6 +3738,7 @@ export class Game {
   private shoulderR: THREE.Object3D | null = null;
   private tmpV1 = new THREE.Vector3();
   private tmpV2 = new THREE.Vector3();
+  private tmpV3 = new THREE.Vector3();
   private groundY: number | null = null;
   /**
    * Round 20: the turn a clip's root makes (rad about the vertical, toward his right, as the rig
@@ -4072,6 +4157,7 @@ export class Game {
         // of the frame), its top where he met it: a metre and a half of it beside his chest, so it
         // reads beside him on his side of the card, not behind the card.
         const pier = this.stage === 'crash' && this.crashKind === 'pillar' && this.pierTopple && (this.rig.closeIn > 0 || this.rig.revealK > 0.3) ? this.pierTopple.mesh : null;
+        this.rig.sideEnd = null;
         if (pier && !pin) {
           const geo = pier.geometry;
           if (!geo.boundingBox) geo.computeBoundingBox();
@@ -4092,6 +4178,17 @@ export class Game {
             pts.length = n + 2;
             this.limbPts.forEach((v, i) => pts[i]!.copy(v));
             for (const [i, dt] of [[0, -0.75], [1, 0.75]] as const) pts[n + i]!.copy(a).addScaledVector(ab, t + dt).y += rad;
+            // Camera round 8 (critic, desktop pillar in world 7: with the card up the pier read as a dark
+            // mass on the right, partly behind the card): its head — the end that struck the floor and
+            // broke — is part of the subject too, and the result shot stands him on the side of the card
+            // that has it outward of him (see CameraRig.sideEnd): him, and the pier running out past
+            // him to its broken end, on the free side; its foot behind the card if anything.
+            // (Landscape only: there the card stands beside him. A phone frames him under the card.)
+            if (len - t > 1.0 && this.rig.camera.aspect > 1.15) {
+              pts.push((this.pinEnd ??= new THREE.Vector3()).copy(a).addScaledVector(ab, len - 0.35));
+              pts[n + 2]!.y += rad;
+              this.rig.sideEnd = pts[n + 2]!;
+            }
             this.rig.bodyPts = pts;
           }
         }
@@ -4132,6 +4229,7 @@ export class Game {
       this.subjOff.set(0, 0, 0);
       this.rig.bodyAt = null;
       this.rig.bodyPts = null;
+      this.rig.sideEnd = null;
       if (this.debris.keepOut.length) this.debris.keepOut.length = 0;
       // (Crash round 6: the lens stays at the lip while the water takes him on down.)
       if (this.sink) subject = this.subjPos.copy(rp).setY(rp.y + this.sink.depth);
@@ -4160,6 +4258,8 @@ export class Game {
     this.rig.gapSplash = this.rig.gapLip ? this.splashAt : null;
     // Camera round 6: the ledge's broken edge, for the rig's hold over it (see CameraRig.pitHold).
     this.rig.pitLip = this.stage === 'crash' && this.crashKind === 'ledge' && this.ledgeDown && this.ledgeBed ? this.ledgeLip(this.ledgeBed) : null;
+    this.rig.pitSettled = this.ledgeSettled();
+    this.placeLedgeShaft();
     this.debrisCrane(rawDt);
     this.rig.realDt = rawDt;
     // Round 20 (coordinator): the escape's orbit ends in front of his face (the clip turns him).
@@ -4188,7 +4288,13 @@ export class Game {
     } else this.rig.escapeIn = 0;
     // (Either way the hold ends: its time after the impact, or its cap.)
     // (The escape only: on a crash the early pan swung the close-in off him, read as a retreat.)
-    this.rig.revealSoon = !!this.rev && this.stage === 'cashout' && ((this.worldT >= this.rev.impactAt && this.rev.t >= this.rev.after - 0.5) || this.stageT >= this.rev.cap - 0.5);
+    // (Camera round 8, critic, desktop ledge in world 3: as the card came up he lay where it lands,
+    // his hand on its edge, until the pan beside it had settled. The ledge's hold is still — no
+    // close-in to swing off him — so once it is chosen the pan starts 0.8 s ahead of the card, and he
+    // is beside it as it lands.)
+    const ledgeHeld = this.stage === 'crash' && this.crashKind === 'ledge' && this.rig.pitChosen;
+    const lead = ledgeHeld ? 0.8 : 0.5;
+    this.rig.revealSoon = !!this.rev && (this.stage === 'cashout' || ledgeHeld) && ((this.worldT >= this.rev.impactAt && this.rev.t >= this.rev.after - lead) || this.stageT >= this.rev.cap - lead);
     this.rig.update(rawDt * (this.stage === 'crash' || this.stage === 'cashout' ? Math.max(this.timeScale, 0.55) : 1), subject, this.runner.root.rotation.y, this.stage === 'run' || (this.stage === 'cashout' && this.runOn) ? I : 0);
     const cam = this.rig.camera;
     // (The ceiling and the guard run inside rig.update, before its output spring: see preOutput.)
@@ -4430,6 +4536,7 @@ export class Game {
     this.subjOff.set(0, 0, 0);
     this.holdStamp = -1;
     this.holdMeshes.length = 0;
+    this.holdFrozen = null;
     this.rippleSeed = 1;
     // (And the world's clock from zero: events are timed against it, and a frame's rounding at a
     // larger value moved one by a frame depending on how long the page had run.)
@@ -4516,6 +4623,78 @@ export class Game {
   private crackMat = new THREE.MeshBasicMaterial({ color: 0x0b0806, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
   /** The ledge's floor has given under him (he runs on over it until then). */
   private ledgeDown = false;
+  /** Camera round 8: when he landed on the ledge's stone (world clock), or null. */
+  private ledgeLandAt: number | null = null;
+  /** Camera round 8: the ledge's shaft of sun, until and once it is set down (see placeLedgeShaft). */
+  private ledgeShaft: { at: number; body: THREE.Vector3; fwd: THREE.Vector3; dir: THREE.Vector3; foot: THREE.Vector3 | null } | null = null;
+  private settlePrev = new WeakMap<THREE.Object3D, { p: THREE.Vector3; q: THREE.Quaternion }>();
+  private settlePrevT = 0;
+
+  /**
+   * Camera round 8: the ledge's trough has settled round him — the slabs and the big fragments that
+   * fell with him at rest (their pose a frame ago, at under 0.3 m/s and 0.5 rad/s), or LEDGE_SETTLE_MAX
+   * after he landed whatever still moves — for the lens's hold search (see CameraRig.pitSettled).
+   * Only the pieces the hold's sight lines see (meshHit's, ≥ ~0.7 m across).
+   */
+  private ledgeSettled(): boolean {
+    if (!this.rig.pitLip || this.ledgeLandAt === null || this.rig.closeIn <= 0) return false;
+    const t = this.worldT - this.ledgeLandAt;
+    if (t >= LEDGE_SETTLE_MAX) return true;
+    const dt = this.worldT - this.settlePrevT;
+    this.settlePrevT = this.worldT;
+    let moving = false;
+    for (const o of this.debris.root.children) {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.geometry) continue;
+      if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+      if (m.geometry.boundingSphere!.radius * Math.max(m.scale.x, m.scale.y, m.scale.z) < 0.35) continue;
+      const prev = this.settlePrev.get(m);
+      if (!prev) {
+        this.settlePrev.set(m, { p: m.position.clone(), q: m.quaternion.clone() });
+        moving = true;
+        continue;
+      }
+      if (dt <= 1e-5 || prev.p.distanceTo(m.position) > 0.3 * dt || prev.q.angleTo(m.quaternion) > 0.5 * dt) moving = true;
+      prev.p.copy(m.position);
+      prev.q.copy(m.quaternion);
+    }
+    return t >= LEDGE_SETTLE_MIN && !moving;
+  }
+
+  /**
+   * Camera round 8: the ledge's shaft of sun, set down once the hold is chosen (or, failing that,
+   * LEDGE_SHAFT_LATE after he landed, from where the lens is): its foot on the trough's floor 0.75 m
+   * beyond the farthest of him (head, hands, feet, hips) along the lens's level view, inside the open
+   * part of the trough. Seen from the hold (behind and over him), a shaft standing there rises from
+   * beyond him up the frame: it lights the stone round him, not across his torso.
+   */
+  private placeLedgeShaft(): void {
+    const S = this.ledgeShaft;
+    if (!S || S.foot || this.stage !== 'crash' || !this.ledgeBed) return;
+    const chosen = this.rig.pitChosen;
+    if (!chosen && this.worldT - S.at < LEDGE_SHAFT_LATE) return;
+    const view = this.tmpV1;
+    if (chosen) view.copy(this.rig.pitView);
+    else this.rig.camera.getWorldDirection(view).setY(0);
+    if (view.lengthSq() < 1e-6) view.copy(S.fwd);
+    view.normalize();
+    const hips = (this.hipsBone ??= this.runner.body.getObjectByName('hips') ?? null);
+    const c = this.tmpV2.copy(S.body);
+    if (hips) c.setFromMatrixPosition(hips.matrixWorld).setY(S.body.y);
+    let reach = 0;
+    for (const b of this.rig.bodyPts ?? []) reach = Math.max(reach, this.tmpV3.copy(b).sub(c).dot(view));
+    const foot = c.clone().addScaledVector(view, reach + 0.75);
+    // (Inside the open part of the trough: see corridor's ledge floor.)
+    const L = this.ledgeBed;
+    const lp = L.worldToLocal(this.tmpLedge.copy(foot));
+    const [w, len] = this.ledgeDims;
+    lp.x = THREE.MathUtils.clamp(lp.x, -w / 2 + 0.7, w / 2 - 0.7);
+    lp.z = THREE.MathUtils.clamp(lp.z, -len / 2 + 0.7, len / 2 - 2.4);
+    foot.copy(L.localToWorld(lp)).setY(S.body.y);
+    S.foot = foot;
+    this.cine.beams.add(foot, S.dir, 1.3, 1, 9);
+    this.cine.beams.add(foot.clone().addScaledVector(view, 0.25), S.dir, 0.8, 0.8, 9);
+  }
   private placeLedgeBed(h: { pos: THREE.Vector3; yaw: number; fwd: THREE.Vector3 }, y: number, len: number): void {
     if (this.ledgeBed) this.scene.remove(this.ledgeBed);
     // (Round 20: plain dressed stone with the world's photoscan detail normals, world-projected.
