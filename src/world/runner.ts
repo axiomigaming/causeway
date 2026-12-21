@@ -199,7 +199,8 @@ export function gaitDriveFloor(speed: number, max: number): number {
 }
 const IDLES = ['idle', 'idle_b', 'idle_c'] as const;
 const ONE_SHOT = new Set<string>(['start', 'fall_start', 'fall_chasm', 'fall_chasm_b', 'fall_gate', 'fall_gate_b', 'fall_rock', 'fall_rock_b', 'fall_pillar', 'fall_pillar_b', 'fall_trip', 'fall_side_hit', 'fall_drop', 'win', 'win_cheer', 'win_salute', 'win_leap', 'win_slide', 'fall_ledge', 'win_pump', 'win_cheer_big', 'jump_log', 'leap_gap', 'slide', 'vault', 'turn_cut_L', 'turn_cut_R', 'stumble_land']);
-/** Foot plants inside one-shot clips (seconds, foot, strength 0..1). Skids read heavier. */
+/** Foot plants inside one-shot clips (seconds, foot, strength 0..1). Skids read heavier. (Anim round 9: the escapes'
+ * on their clips as they strike: the brake's right, left, right, the left set down beside it, the turn's steps.) */
 const EVENTS: Record<string, [number, Foot, number][]> = {
   start: [[0.21, 'L', 0.45], [0.37, 'R', 0.8], [0.6, 'L', 0.7], [0.9, 'R', 0.65], [1.12, 'L', 0.6]],
   win: [[0.2, 'R', 0.5], [0.4, 'L', 0.35], [0.6, 'R', 0.25]],
@@ -210,9 +211,9 @@ const EVENTS: Record<string, [number, Foot, number][]> = {
   fall_chasm_b: [[0.12, 'L', 1], [0.3, 'R', 0.9], [0.52, 'L', 0.6]],
   fall_gate_b: [[0.15, 'L', 0.9], [0.5, 'R', 0.6], [0.8, 'L', 0.5]],
   fall_rock_b: [[0.12, 'L', 0.8], [0.3, 'R', 0.6], [0.52, 'L', 0.7]],
-  win_cheer: [[0.133, 'R', 0.6], [0.333, 'L', 0.5], [0.567, 'R', 0.42], [0.833, 'L', 0.35], [1.0, 'R', 0.45], [2.167, 'R', 0.2], [2.367, 'L', 0.2], [2.567, 'R', 0.2], [2.767, 'L', 0.2]],
-  win_pump: [[0.133, 'R', 0.6], [0.333, 'L', 0.5], [0.567, 'R', 0.42], [0.833, 'L', 0.35], [1.0, 'R', 0.45], [1.767, 'R', 0.2], [1.967, 'L', 0.2], [2.167, 'R', 0.2], [2.367, 'L', 0.2]],
-  win_cheer_big: [[0.133, 'R', 0.6], [0.333, 'L', 0.5], [0.567, 'R', 0.42], [0.833, 'L', 0.35], [1.0, 'R', 0.45], [1.967, 'R', 0.2], [2.167, 'L', 0.2], [2.367, 'R', 0.2], [2.567, 'L', 0.2], [3.5, 'L', 0.7], [3.51, 'R', 0.7], [4.07, 'L', 0.7], [4.08, 'R', 0.7]],
+  win_cheer: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.633, 'R', 0.2], [2.833, 'L', 0.2], [3.033, 'R', 0.2], [3.233, 'L', 0.2]],
+  win_pump: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.167, 'R', 0.2], [2.367, 'L', 0.2], [2.567, 'R', 0.2], [2.767, 'L', 0.2]],
+  win_cheer_big: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.633, 'R', 0.2], [2.833, 'L', 0.2], [3.033, 'R', 0.2], [3.233, 'L', 0.2], [4.200, 'L', 0.7], [4.210, 'R', 0.7], [4.770, 'L', 0.7], [4.780, 'R', 0.7]],
   jump_log: [[0.167, 'L', 0.6], [0.767, 'R', 1], [1.054, 'L', 0.6]],
   leap_gap: [[0.2, 'L', 0.7], [0.7, 'L', 1], [0.96, 'R', 0.9]],
   slide: [[0.4, 'L', 0.6], [0.833, 'L', 0.7], [1.09, 'R', 0.5]],
@@ -220,7 +221,7 @@ const EVENTS: Record<string, [number, Foot, number][]> = {
   turn_cut_L: [[0.267, 'R', 0.85]],
   turn_cut_R: [[0.267, 'L', 0.85]],
   stumble_land: [[0.067, 'R', 1], [0.267, 'L', 0.8], [0.56, 'R', 0.5]],
-  win_salute: [[0.23, 'R', 0.45], [0.5, 'L', 0.35], [0.83, 'R', 0.3], [1.63, 'R', 0.2], [1.8, 'L', 0.2], [1.97, 'R', 0.2]],
+  win_salute: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.100, 'R', 0.2], [2.300, 'L', 0.2], [2.500, 'R', 0.2], [2.700, 'L', 0.2]],
   win_leap: [[0.17, 'R', 0.6], [0.3, 'L', 0.8], [0.9, 'L', 1], [0.93, 'R', 0.8], [2.667, 'R', 0.2], [2.867, 'L', 0.2], [3.067, 'R', 0.2], [3.267, 'L', 0.2]],
   win_slide: [[0.13, 'R', 0.6], [0.27, 'L', 1], [1.03, 'R', 0.5], [1.23, 'L', 0.5], [2.067, 'R', 0.2], [2.267, 'L', 0.2], [2.467, 'R', 0.2], [2.667, 'L', 0.2]],
   fall_ledge: [[0.17, 'L', 0.9]],
