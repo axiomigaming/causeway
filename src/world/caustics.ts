@@ -777,10 +777,10 @@ export function lensKeepDepth(keep: { value: number }, foot: THREE.Vector2): THR
  *    lens they were the wood grain.
  * Needs patchWetStone (world position, noise, the detail map) with detail > 0 on the same material.
  */
-/** The bake's middle tone (linear luminance, after the material's lift) the fill's contrast pivots on. */
-export const CLIFF_MID = 0.085;
+/** The bake's middle tone (linear luminance) the fill's contrast pivots on (the boulders' too). */
+export const CLIFF_MID = 0.09;
 /** The sky fill's gain over the hemisphere's sky (in shade) and how much of it stays in the sun. */
-export const CLIFF_FILL = { shade: 2.6, sun: 0.33, contrast: 0.45 };
+export const CLIFF_FILL = { shade: 1.4, sun: 0.33, contrast: 0.45 };
 
 const FRAG_CLIFF_NORMAL = /* glsl */ `
 if (uDetailReady > 0.0) {
@@ -823,8 +823,8 @@ export function patchCliff(m: THREE.Material): void {
   const sm = m as THREE.MeshStandardMaterial;
   if (!sm.isMeshStandardMaterial || sm.userData.cliffRetex) return;
   sm.userData.cliffRetex = true;
-  // (A stronger response to the baked relief: in shade the normal is all that models a face.)
-  sm.normalScale.set(1.6, 1.6);
+  // (The bake carries broken planes of 10-20 degrees now: at its own strength.)
+  sm.normalScale.set(1.15, 1.15);
   const prev = sm.onBeforeCompile;
   const prevKey = sm.customProgramCacheKey?.bind(sm);
   sm.onBeforeCompile = (shader, renderer) => {

@@ -77,6 +77,11 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
         `#include <color_fragment>
         {
           float lv = leafN(vLeafW.xz * 0.11) * 0.65 + leafN(vLeafW.xz * 0.37 + 7.0) * 0.35;
+          // World round 31 (the coordinator: a world's season turned every bush into one flat mustard
+          // patch): the season (the material's colour) takes each plant to its own degree, some still
+          // green, and the outer leaves of a plant before its inner ones.
+          float turn = smoothstep(0.3, 0.75, leafN(vLeafW.xz * 0.22 + 5.0) * 0.55 + leafN(vLeafW.xz * 0.8 + vLeafW.y * 0.6) * 0.25 + leafN(vLeafW.xz * 2.7 + vLeafW.y * 2.1) * 0.2);
+          diffuseColor.rgb *= mix(vec3(0.84, 0.9, 0.76), diffuse, turn * mix(0.55, 1.0, smoothstep(0.5, 0.95, vOpen))) / max(diffuse, vec3(1e-3));
           diffuseColor.rgb *= mix(vec3(0.7, 0.8, 0.72), vec3(0.95, 0.9, 0.66), lv);
           // World round 27: and each plant its own (a ~1.3 m cell): side by side, two copies of one fern
           // or grass tuft were the same green, leaf for leaf — older and darker, fresher and yellower.
@@ -90,7 +95,7 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
           leafLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           // The inside of the mass: darker and greener (light that came through other leaves).
           float open = smoothstep(0.4, 0.95, vOpen);
-          diffuseColor.rgb *= mix(vec3(0.34, 0.43, 0.3), vec3(1.1, 1.09, 1.04), open);
+          diffuseColor.rgb *= mix(vec3(0.46, 0.55, 0.38), vec3(1.1, 1.09, 1.04), open);
         }`,
       )
       .replace(
@@ -113,7 +118,7 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
           }
           #endif
           diffuseColor.a = mix(diffuseColor.a, smoothstep(0.22, 0.55, diffuseColor.a), leafFar);
-          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.82, 0.7), leafFar);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.92, 0.82), leafFar);
         }
         #if defined(USE_ALPHATEST) && !defined(ALPHA_TO_COVERAGE)
         if (uLeafSoft > 0.5) {
@@ -181,7 +186,7 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
           // The side of a mass turned from the sun is in its own shade (the fill light behind the lens
           // would otherwise flatten every backlit bush to a pale card); its rim glows instead (below).
           float toSun = dot(normal, normalize((viewMatrix * vec4(fogSunDir, 0.0)).xyz));
-          diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(-0.6, 0.5, toSun));
+          diffuseColor.rgb *= mix(0.72, 1.0, smoothstep(-0.6, 0.5, toSun));
           #endif
         }`,
       )
@@ -192,6 +197,20 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
         // Fresnel took the low sun to a white sheen that hid the leaf.
         material.specularColor *= 0.12;
         material.specularF90 *= 0.12;`,
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        #if NUM_HEMI_LIGHTS > 0
+        // World round 31 (the coordinator: the undersides and far crowns of the big trees were near-black
+        // blobs): a leaf is thin. What the sky lays on its top comes through to its underside, yellower:
+        // under a crown the leaves glow green, they do not go dark.
+        {
+          vec3 lw = inverseTransformDirection(normal, viewMatrix);
+          float under = clamp(0.62 - 0.5 * lw.y, 0.0, 1.0);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.05, 1.15, 0.62) * dot(hemisphereLights[0].skyColor, vec3(0.3333)) * RECIPROCAL_PI * under * mix(0.9, 2.0, smoothstep(0.3, 0.9, vOpen));
+        }
+        #endif`,
       )
       .replace(
         '#include <emissivemap_fragment>',

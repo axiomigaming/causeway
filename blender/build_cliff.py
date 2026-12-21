@@ -13,6 +13,7 @@ the cliff group (build_kit.py calls cliff_surface for it).
 after the unwrap and prints its numbers. Passes are kept in blender/cache/cliff_passes/<digest>.
 """
 import json
+import math
 import os
 import sys
 import time
@@ -34,6 +35,7 @@ FAST = "--fast" in sys.argv
 HALF = "--half" in sys.argv
 Q = 4 if FAST else 2 if HALF else 1
 SIZE = 2048
+CREASE = 50
 T0 = time.time()
 
 
@@ -70,7 +72,7 @@ def _digest(*parts):
 here = os.path.dirname(__file__)
 uv_key = _digest(open(os.path.join(here, "stage.py")).read(), *(inspect.getsource(f) for f in (CS.unwrap, CS._islands, CS._kind, CS._island)),
                  CS.SHRINK, CS.BAND, CS.METHOD, CS.UNDER_Z, SIZE, Q)
-mat_key = _digest(inspect.getsource(CS.material), inspect.getsource(CS.bake), open(os.path.join(here, "materials.py")).read(), FAST, HALF)
+mat_key = _digest(inspect.getsource(CS.material), inspect.getsource(CS.bake), open(os.path.join(here, "materials.py")).read(), CREASE, FAST, HALF)
 UVDIR = os.path.join(CACHE, "cliff_passes", uv_key)
 PASSES = os.path.join(UVDIR, mat_key)
 uvf = os.path.join(UVDIR, "uvs.npz")
@@ -100,6 +102,10 @@ if over > 0.005 * covered:
 # Spread out so each piece's AO sees only itself (as build_kit.py).
 for i, o in enumerate(objs):
     o.location = Vector((i * 60.0, 0, 0))
+# (World round 31: the shading creases at 50 degrees, not stage.py's 32: with the mesh's 0.7 m quads each
+# triangle stood out as a lit or a black splinter in the low sun. The broken planes are in the relief now.)
+for o in objs:
+    o.data.set_sharp_from_angle(angle=math.radians(CREASE))
 mat = CS.material("cliff")
 CS.bake(objs, mat, "cliff", SIZE // Q, ss=1 if FAST or HALF else 2, ao_samples=8 if FAST else 32, pass_dir=PASSES, ao_dir=UVDIR)
 for o in objs:

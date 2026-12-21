@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import type { Kit } from './assets';
 
 /**
- * World round 31: two things the kit does not ship and a shader cannot know, read off its meshes once at
- * load and carried as one float a vertex (no texture, no draw call):
+ * World round 31: what the kit does not ship and a shader cannot know, read off its meshes once at
+ * load and carried as one float a vertex each (no texture, no draw call):
  *  - `aBlock` on the masonry (stoneA, stoneB): which block a vertex belongs to, as a number in 0..1. The
  *    walls are built of separate blocks, so a block is a connected part of the mesh (welded across the
  *    atlas's seams). The stone's shader gives each its own tone and its own place in the detail scan
@@ -16,9 +16,71 @@ import type { Kit } from './assets';
 export function bakeVertices(kit: Kit): void {
   for (const [name, g] of kit.geo) {
     const key = kit.matOf.get(name);
-    if ((key === 'stoneA' || key === 'stoneB') && !g.getAttribute('aBlock')) g.setAttribute('aBlock', new THREE.BufferAttribute(blocksOf(g), 1));
+    if ((key === 'stoneA' || key === 'stoneB') && !g.getAttribute('aBlock')) {
+      g.setAttribute('aBlock', new THREE.BufferAttribute(blocksOf(g), 1));
+      feedCores(g, name.startsWith('facade_') ? 1.6 : 2.5);
+    }
     if (key === 'leaf' && !g.getAttribute('aDeep')) g.setAttribute('aDeep', new THREE.BufferAttribute(deepOf(g), 1));
   }
+}
+
+/**
+ * The solid cores inside the vaults and facades (a few boxes, tens of square metres) were never meant to be
+ * seen: some are unwrapped at one or two texels a metre, the rest baked with a stain finer than a texel.
+ * Where a facing has fallen they stand open, and drew a black and white speckle up a tower. They take the middle of one of the piece's own
+ * dressed faces instead, drawn out over the core: its broad tone, with the scan's grain on top.
+ * `big`: a triangle over this (m²) is a core's, not a block's.
+ */
+function feedCores(g: THREE.BufferGeometry, big: number): void {
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute | undefined;
+  const idx = g.index;
+  if (!uv || !idx) return;
+  const P = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const U = [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()];
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const measure = (t: number): [number, number] => {
+    for (let k = 0; k < 3; k++) {
+      P[k]!.fromBufferAttribute(pos, idx.getX(t + k));
+      U[k]!.fromBufferAttribute(uv, idx.getX(t + k));
+    }
+    const a = 0.5 * e1.subVectors(P[1]!, P[0]!).cross(e2.subVectors(P[2]!, P[0]!)).length();
+    const ua = 0.5 * Math.abs((U[1]!.x - U[0]!.x) * (U[2]!.y - U[0]!.y) - (U[2]!.x - U[0]!.x) * (U[1]!.y - U[0]!.y));
+    return [a, Math.sqrt(ua / Math.max(a, 1e-9)) * 2048];
+  };
+  const thin: number[] = [];
+  let ref = -1;
+  let best = 0;
+  for (let t = 0; t + 2 < idx.count; t += 3) {
+    const [a, d] = measure(t);
+    if (a > big || (a > 0.4 && d < 6)) thin.push(t);
+    else if (d > 12 && a > best && a < 1.3) {
+      best = a;
+      ref = t;
+    }
+  }
+  if (!thin.length || ref < 0) return;
+  measure(ref);
+  const c = U[0]!.clone().add(U[1]!).add(U[2]!).divideScalar(3);
+  const u1 = U[1]!.clone().sub(U[0]!);
+  const u2 = U[2]!.clone().sub(U[0]!);
+  if (!g.boundingBox) g.computeBoundingBox();
+  const lo = g.boundingBox!.min.toArray();
+  const size = g.boundingBox!.getSize(new THREE.Vector3()).toArray();
+  for (const t of thin) {
+    measure(t);
+    const n = e1.subVectors(P[1]!, P[0]!).cross(e2.subVectors(P[2]!, P[0]!)).toArray().map(Math.abs) as number[];
+    const ax = n[0]! >= n[1]! && n[0]! >= n[2]! ? 0 : n[1]! >= n[2]! ? 1 : 2;
+    const [i, j] = ax === 0 ? [2, 1] : ax === 1 ? [0, 2] : [0, 1];
+    for (let k = 0; k < 3; k++) {
+      const p = P[k]!.toArray();
+      const s = ((p[i]! - lo[i]!) / Math.max(size[i]!, 1e-3) - 0.5) * 0.3;
+      const r = ((p[j]! - lo[j]!) / Math.max(size[j]!, 1e-3) - 0.5) * 0.3;
+      uv.setXY(idx.getX(t + k), c.x + u1.x * s + u2.x * r, c.y + u1.y * s + u2.y * r);
+    }
+  }
+  uv.needsUpdate = true;
 }
 
 const frac = (x: number) => x - Math.floor(x);

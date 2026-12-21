@@ -215,7 +215,8 @@ def material(name="cliff"):
 
     # -- structure (heights 0..1 and masks)
     # Lamination: thin wavy laminae inside each bed (~28 cm), their lines warped with the face.
-    lam = N(nt, "ShaderNodeTexWave", Scale=1.1, Distortion=6.0, Detail=3, **{"Detail Scale": 1.0})
+    # (World round 31: in the relief only, and barely distorted: in the colour, at distortion 6, it was wood grain.)
+    lam = N(nt, "ShaderNodeTexWave", Scale=1.1, Distortion=2.0, Detail=3, **{"Detail Scale": 1.0})
     lam.bands_direction = "Z"
     L(nt, mapped((1.0, 1.0, 1.0)), lam.inputs["Vector"])
     lam_h = lam.outputs["Fac"]
@@ -234,9 +235,30 @@ def material(name="cliff"):
     crack = math_node(nt, "MULTIPLY", maprange(nt, cd, 0.0, 0.014, 1.0, 0.0), copen)
     crack_lip = math_node(nt, "MULTIPLY", maprange(nt, cd, 0.0, 0.04, 1.0, 0.0), copen)
     # Fracture facets: ~0.5 m chips of the face, each a slightly different plane and tone.
-    fv = M._voronoi(nt, mapped((1.9, 1.9, 1.6), (4.4, 1.3, 9.1)), 1.0, "F1")
+    # (World round 31: broken along bent lines, and stepped (below), not only domed: chips, not cobbles.)
+    fw = N(nt, "ShaderNodeVectorMath", _operation="MULTIPLY_ADD")
+    L(nt, M._noise(nt, mapped((1.0, 1.0, 1.0), (1.0, 8.0, 3.0)), 2.4, 3, 0.6).outputs["Color"], fw.inputs[0])
+    fw.inputs[1].default_value = (0.7, 0.7, 0.7)
+    L(nt, mapped((1.7, 1.7, 2.3), (4.4, 1.3, 9.1)), fw.inputs[2])
+    fv = M._voronoi(nt, fw.outputs[0], 1.0, "F1")
     facet_h = fv.outputs["Distance"]
-    facet_c = fv.outputs["Color"]
+    fsep = N(nt, "ShaderNodeSeparateColor")
+    L(nt, fv.outputs["Color"], fsep.inputs[0])
+    facet_c = fsep.outputs[0]
+    # Broken slabs: 1-3 m planes of the face where rock has come away, bounded by slanting breaks (cells
+    # sheared across the beds), each its own tone and set back or proud of its neighbours.
+    sw = N(nt, "ShaderNodeVectorMath", _operation="MULTIPLY_ADD")
+    L(nt, M._noise(nt, mapped((1.0, 1.0, 1.0), (4.0, 2.0, 6.0)), 0.9, 3, 0.55).outputs["Color"], sw.inputs[0])
+    sw.inputs[1].default_value = (0.9, 0.9, 0.9)
+    smp = N(nt, "ShaderNodeMapping")
+    smp.inputs["Rotation"].default_value = (0.5, 0.25, 0.0)
+    smp.inputs["Scale"].default_value = (0.62, 0.5, 0.75)
+    L(nt, co, smp.inputs[0])
+    L(nt, smp.outputs[0], sw.inputs[2])
+    slab_v = M._voronoi(nt, sw.outputs[0], 1.0, "F1", 1.0)
+    slab_e = maprange(nt, M._voronoi(nt, sw.outputs[0], 1.0, "DISTANCE_TO_EDGE", 1.0).outputs["Distance"], 0.0, 0.035, 1.0, 0.0)
+    ssep = N(nt, "ShaderNodeSeparateColor")
+    L(nt, slab_v.outputs["Color"], ssep.inputs[0])
     # Grain: a fractal at 8-30 cm.
     grain = M._noise(nt, mapped((1.0, 1.0, 1.0)), 4.5, 5, 0.62)
     # Broad tone: 2-6 m blotches (weathered, fresh, iron-stained).
@@ -247,44 +269,92 @@ def material(name="cliff"):
     # Occlusion of the local relief (the beds' undercuts, the shelves' angles).
     ao = M._ao(nt, 1.2)
 
-    # Strata in the stone's own colour: thick beds (~0.9 m, uneven) each its own value and hue, thin beds
-    # (~0.3 m) inside them, a dark parting at the foot of each and shade under it — in shade, with no
-    # light to model the relief, the beds are what reads. Level with the face's own z, wavering a little.
-    # (The vertex colour, stage._sub_beds, carries the geometry's own bed hues under them.)
-    warp = math_node(nt, "ADD", math_node(nt, "MULTIPLY", math_node(nt, "SUBTRACT", M._noise(nt, mapped((0.12, 0.12, 0.05), (2.0, 9.0, 0.0)), 1.0, 2, 0.5).outputs[0], 0.5), 0.6),
-                     math_node(nt, "MULTIPLY", math_node(nt, "SUBTRACT", M._noise(nt, mapped((0.9, 0.9, 0.3)), 1.0, 2, 0.5).outputs[0], 0.5), 0.08))
-    zw = math_node(nt, "ADD", z, warp)
+    # World round 31: strata from the geometry's own beds. Round 30's beds were bands of the object's z at
+    # their own spacing (0.9 m and 0.3 m, a distorted wave inside them): level stripes that ran straight
+    # through the face's ledges and steps, smooth from end to end, and in the sun near the lens they read
+    # as wood grain or paint. Here every band is one of the beds the relief was built from (stage.py:
+    # `bed_zi`, the big beds whose steps, overhangs and undercuts are the ledges; `sub_zi`, the thin beds
+    # inside them), each broken along its length into blocks (cells that never cross a bed's boundary,
+    # each its own tone, split by a dark fracture), so a bed reads as a course of broken rock, not a
+    # stripe. The parting at a bed's foot sits in its undercut, in the shade the ledge above throws.
+    sep_o = N(nt, "ShaderNodeSeparateXYZ")
+    L(nt, co, sep_o.inputs[0])
 
-    def bedset(scale, salt):
-        y = math_node(nt, "MULTIPLY", zw, scale)
-        y = math_node(nt, "ADD", y, salt)
-        k = math_node(nt, "FLOOR", y)
-        f = math_node(nt, "SUBTRACT", y, k)
+    def attr(name):
+        a = N(nt, "ShaderNodeAttribute")
+        a.attribute_type = "GEOMETRY"
+        a.attribute_name = name
+        return a.outputs["Fac"]
+
+    def bedset(src, salt):
+        k = math_node(nt, "FLOOR", src)
+        f = math_node(nt, "SUBTRACT", src, k)
         wn = N(nt, "ShaderNodeTexWhiteNoise")
         wn.noise_dimensions = "1D"
-        L(nt, k, wn.inputs["W"])
-        return wn.outputs["Value"], wn.outputs["Color"], f
+        L(nt, math_node(nt, "ADD", k, salt), wn.inputs["W"])
+        return k, f, wn.outputs["Value"], wn.outputs["Color"]
 
-    h1, c1, f1 = bedset(1.1, 0.37)
-    h2, _c2, f2 = bedset(3.2, 5.11)
-    tone = math_node(nt, "MULTIPLY", maprange(nt, h1, 0.0, 1.0, 0.76, 1.24, False), maprange(nt, h2, 0.0, 1.0, 0.86, 1.14, False))
-    seam = math_node(nt, "ADD", math_node(nt, "MULTIPLY", maprange(nt, f1, 0.0, 0.06, 1.0, 0.0), 0.55),
-                     math_node(nt, "MULTIPLY", maprange(nt, f2, 0.0, 0.05, 1.0, 0.0), 0.25))
-    seam = math_node(nt, "ADD", seam, math_node(nt, "MULTIPLY", maprange(nt, f1, 0.0, 0.25, 1.0, 0.0), 0.15))
+    def blocks(k, scale, salt, along=0.45):
+        """Cells along the bed (x and y of the face), new ones in every bed: (cell colour, edge distance)."""
+        cxyz = N(nt, "ShaderNodeCombineXYZ")
+        L(nt, math_node(nt, "MULTIPLY", sep_o.outputs[0], along), cxyz.inputs[0])
+        L(nt, math_node(nt, "MULTIPLY", sep_o.outputs[1], along), cxyz.inputs[1])
+        L(nt, math_node(nt, "MULTIPLY", math_node(nt, "ADD", k, salt), 3.7), cxyz.inputs[2])
+        # (Wandering: a straight cut through every bed at even spacing read as coursed masonry.)
+        wn = M._noise(nt, mapped((0.7, 0.7, 0.9), (salt, 2.0 * salt, 0.0)), 1.0, 2, 0.5)
+        wv = N(nt, "ShaderNodeVectorMath", _operation="MULTIPLY_ADD")
+        L(nt, wn.outputs["Color"], wv.inputs[0])
+        wv.inputs[1].default_value = (0.9, 0.9, 0.9)
+        L(nt, cxyz.outputs[0], wv.inputs[2])
+        vc = M._voronoi(nt, wv.outputs[0], scale, "F1", 0.9)
+        ve = M._voronoi(nt, wv.outputs[0], scale, "DISTANCE_TO_EDGE", 0.9)
+        return vc.outputs["Color"], ve.outputs["Distance"]
+
+    k1, f1, h1, c1 = bedset(attr("bed_zi"), 0.37)
+    k2, f2, h2, _c2 = bedset(attr("sub_zi"), 5.11)
+    bc1, be1 = blocks(k1, 0.75, 1.3)
+    bc2, be2 = blocks(k2, 1.6, 9.0)
+    bsep = N(nt, "ShaderNodeSeparateColor")
+    L(nt, bc1, bsep.inputs[0])
+    bsep2 = N(nt, "ShaderNodeSeparateColor")
+    L(nt, bc2, bsep2.inputs[0])
+    tone = math_node(nt, "MULTIPLY", maprange(nt, h1, 0.0, 1.0, 0.92, 1.08, False), maprange(nt, bsep.outputs[0], 0.0, 1.0, 0.76, 1.2, False))
+    tone = math_node(nt, "MULTIPLY", tone, maprange(nt, h2, 0.0, 1.0, 0.97, 1.03, False))
+    tone = math_node(nt, "MULTIPLY", tone, maprange(nt, bsep2.outputs[1], 0.0, 1.0, 0.84, 1.13, False))
+    # Partings: the big bed's foot (in its undercut) deep, the thin beds' broken (open over about half
+    # their length) and faint; the blocks' fractures thin and dark, a little wider where they open.
+    popen = maprange(nt, M._noise(nt, mapped((0.6, 0.6, 0.6), (3.0, 1.0, 2.0)), 1.0, 2, 0.5).outputs[0], 0.5, 0.62)
+    # (Every parting unbroken from end to end drew level boards across the face: each opens over about half
+    # its length, and its edge is ragged.)
+    ragged = math_node(nt, "MULTIPLY", math_node(nt, "SUBTRACT", M._noise(nt, mapped((1.0, 1.0, 1.0), (2.0, 7.0, 5.0)), 1.6, 4, 0.65).outputs[0], 0.5), 0.5)
+    f1r = math_node(nt, "ABSOLUTE", math_node(nt, "ADD", f1, ragged))
+    bopen = maprange(nt, M._noise(nt, mapped((0.45, 0.45, 0.9), (5.0, 1.0, 9.0)), 0.8, 2, 0.5).outputs[0], 0.48, 0.6)
+    seam = math_node(nt, "ADD", math_node(nt, "MULTIPLY", math_node(nt, "MULTIPLY", maprange(nt, f1r, 0.0, 0.07, 1.0, 0.0), bopen), 0.6),
+                     math_node(nt, "MULTIPLY", maprange(nt, f1r, 0.0, 0.3, 1.0, 0.0), 0.14))
+    seam = math_node(nt, "ADD", seam, math_node(nt, "MULTIPLY", math_node(nt, "MULTIPLY", maprange(nt, f2, 0.0, 0.06, 1.0, 0.0), popen), 0.3))
+    fopen = maprange(nt, M._noise(nt, mapped((0.9, 0.9, 0.9), (7.0, 3.0, 1.0)), 1.0, 2, 0.5).outputs[0], 0.47, 0.58)
+    frac = math_node(nt, "MAXIMUM", maprange(nt, be1, 0.0, 0.025, 1.0, 0.0), math_node(nt, "MULTIPLY", maprange(nt, be2, 0.0, 0.03, 1.0, 0.0), 0.5))
+    frac = math_node(nt, "MULTIPLY", frac, fopen)
+    seam = math_node(nt, "ADD", seam, math_node(nt, "MULTIPLY", frac, 0.4))
     strata = math_node(nt, "MULTIPLY", tone, math_node(nt, "SUBTRACT", 1.0, math_node(nt, "MINIMUM", seam, 0.7)))
-    bedhue = ramp(nt, c1, [(0.0, (1.06, 0.98, 0.92, 1)), (0.45, (1.0, 1.0, 1.0, 1)), (0.78, (1.1, 0.92, 0.82, 1)), (1.0, (0.96, 1.0, 1.04, 1))])
+    # Each bed a hue of its own, gently (round 30's ±10-18 % in red read as paint in the sun).
+    bedhue = ramp(nt, c1, [(0.0, (1.01, 1.0, 0.98, 1)), (0.45, (1.0, 1.0, 1.0, 1)), (0.78, (1.03, 0.99, 0.95, 1)), (1.0, (0.98, 1.0, 1.02, 1))])
     bedhue.node.color_ramp.interpolation = "CONSTANT"
 
     # -- colour
+    # (The vertex colour's thin beds — a pale one in five — nearly all the way to the
+    # weathered stone's grey-tan: stripes of near-white and rust read as paint, or as boards.)
+    beds = mix(nt, 0.82, beds, hexcol("#9a8a76"), "MIX")
     col = mix(nt, 1.0, beds, bedhue, "MULTIPLY")
     col = mix(nt, 1.0, col, _grey3(nt, strata), "MULTIPLY")
     col = mix(nt, 1.0, col, ramp(nt, broad.outputs[0], [(0.3, (0.82, 0.8, 0.78, 1)), (0.5, (1.0, 0.98, 0.96, 1)), (0.72, (1.13, 1.1, 1.05, 1))]), "MULTIPLY")
-    col = mix(nt, maprange(nt, iron.outputs[0], 0.56, 0.72, 0.0, 0.6), col, (1.12, 0.84, 0.66, 1), "MULTIPLY")
-    col = mix(nt, 1.0, col, ramp(nt, lam_h, [(0.2, (0.94, 0.93, 0.92, 1)), (0.8, (1.03, 1.03, 1.02, 1))]), "MULTIPLY")
-    col = mix(nt, 1.0, col, ramp(nt, facet_c, [(0.0, (0.9, 0.9, 0.9, 1)), (1.0, (1.08, 1.07, 1.05, 1))]), "MULTIPLY")
-    col = mix(nt, 1.0, col, ramp(nt, grain.outputs[0], [(0.3, (0.88, 0.87, 0.86, 1)), (0.7, (1.07, 1.06, 1.05, 1))]), "MULTIPLY")
+    col = mix(nt, maprange(nt, iron.outputs[0], 0.56, 0.72, 0.0, 0.45), col, (1.1, 0.88, 0.72, 1), "MULTIPLY")
+    col = mix(nt, 1.0, col, ramp(nt, facet_c, [(0.0, (0.82, 0.82, 0.83, 1)), (1.0, (1.13, 1.12, 1.1, 1))]), "MULTIPLY")
+    col = mix(nt, 1.0, col, ramp(nt, grain.outputs[0], [(0.32, (0.7, 0.69, 0.68, 1)), (0.5, (0.98, 0.97, 0.96, 1)), (0.68, (1.18, 1.16, 1.13, 1))]), "MULTIPLY")
     varnish = maprange(nt, var.outputs[0], 0.56, 0.72, 0.0, 0.45)
     col = mix(nt, varnish, col, (0.42, 0.34, 0.3, 1), "MULTIPLY")
+    col = mix(nt, 1.0, col, ramp(nt, ssep.outputs[0], [(0.0, (0.76, 0.76, 0.78, 1)), (1.0, (1.18, 1.17, 1.13, 1))]), "MULTIPLY")
+    col = mix(nt, math_node(nt, "MULTIPLY", slab_e, 0.45), col, (0.45, 0.41, 0.37, 1), "MULTIPLY")
     # Lichen crusts: grey-green and pale patches on the open face.
     lich = math_node(nt, "MULTIPLY", maprange(nt, M._noise(nt, mapped((1.0, 1.0, 1.0), (5.0, 5.0, 5.0)), 2.2, 4, 0.65).outputs[0], 0.62, 0.7),
                      maprange(nt, M._noise(nt, mapped((1.0, 1.0, 1.0)), 0.5, 3, 0.5).outputs[0], 0.45, 0.62))
@@ -308,13 +378,13 @@ def material(name="cliff"):
     # Wet and dark at the foot, green-black at the water line.
     wet = maprange(nt, z, 1.4, -0.3, 0.0, 1.0)
     col = mix(nt, math_node(nt, "MULTIPLY", wet, 0.75), col, hexcol("#2b3424"), "MULTIPLY")
-    # Real rock tones: a third of the way to its own grey (as round 26).
+    # Real rock tones: two fifths of the way to its own grey.
     grey = N(nt, "ShaderNodeRGBToBW")
     L(nt, col, grey.inputs[0])
-    col = mix(nt, 0.3, col, grey.outputs[0], "MIX")
-    # (Its overall value: ~0.07 linear at the median after occlusion — a little over the shipped bake's
-    # 0.055, which the round-29 shader lifted near the lens; in shade the cliffs went near black.)
-    col = mix(nt, 1.0, col, (0.95, 0.95, 0.95, 1), "MULTIPLY")
+    col = mix(nt, 0.42, col, grey.outputs[0], "MIX")
+    # (Its overall value: ~0.12 linear at the median after occlusion: weathered sandstone, and the boulders'
+    # own (the rock atlas: 0.11). Leaning to buff: at the beds' own hues the faces were salmon pink.)
+    col = mix(nt, 1.0, col, (1.0, 1.0, 0.97, 1), "MULTIPLY")
     L(nt, col, bsdf.inputs["Base Color"])
 
     # -- roughness
@@ -323,10 +393,29 @@ def material(name="cliff"):
     rough = mix(nt, wet, rough, (0.55, 0.55, 0.55, 1), "MIX")
     L(nt, rough, bsdf.inputs["Roughness"])
 
+    # Planes: the height that tilts each cell of a Voronoi its own way (its colour as the slope, from the
+    # cell's point), so slabs and chips catch the light as flat broken faces, not only as outlines.
+    def planes(coords, vor):
+        d = N(nt, "ShaderNodeVectorMath", _operation="SUBTRACT")
+        L(nt, coords, d.inputs[0])
+        L(nt, vor.outputs["Position"], d.inputs[1])
+        t = N(nt, "ShaderNodeVectorMath", _operation="SUBTRACT")
+        L(nt, vor.outputs["Color"], t.inputs[0])
+        t.inputs[1].default_value = (0.5, 0.5, 0.5)
+        o = N(nt, "ShaderNodeVectorMath", _operation="DOT_PRODUCT")
+        L(nt, d.outputs[0], o.inputs[0])
+        L(nt, t.outputs[0], o.inputs[1])
+        return o.outputs["Value"]
+
     # -- relief (bump chain: facets, grain, laminae, then the joints and cracks cut into it)
-    nrm = M._bump(nt, facet_h, 0.45, 0.09)
-    nrm = M._bump(nt, grain.outputs[0], 0.4, 0.05, nrm)
+    nrm = M._bump(nt, facet_h, 0.45, 0.08)
+    nrm = M._bump(nt, planes(fw.outputs[0], fv), 1.0, 0.3, nrm)
+    nrm = M._bump(nt, grain.outputs[0], 0.55, 0.07, nrm)
     nrm = M._bump(nt, lam_h, 0.35, 0.025, nrm)
+    nrm = M._bump(nt, planes(sw.outputs[0], slab_v), 1.0, 1.0, nrm)
+    nrm = M._bump(nt, math_node(nt, "SUBTRACT", 1.0, slab_e), 0.5, 0.04, nrm)
+    # (World round 31: each block of a bed a step proud of or behind its neighbours.)
+    nrm = M._bump(nt, math_node(nt, "ADD", bsep.outputs[1], math_node(nt, "MULTIPLY", bsep2.outputs[2], 0.5)), 0.3, 0.035, nrm)
     nrm = M._bump(nt, math_node(nt, "SUBTRACT", 1.0, math_node(nt, "MINIMUM", seam, 1.0)), 0.6, 0.05, nrm)
     nrm = M._bump(nt, math_node(nt, "SUBTRACT", 1.0, joint_lip), 0.9, 0.09, nrm)
     nrm = M._bump(nt, math_node(nt, "SUBTRACT", 1.0, crack_lip), 0.7, 0.035, nrm)
@@ -355,7 +444,12 @@ def _down(a, f):
     return a.reshape(h // f, f, w // f, f, c).mean(axis=(1, 3))
 
 
-def bake(objs, mat, name, size, ss=2, ao_samples=32, ao_strength=0.4, ao_distance=4.0, cavity_strength=1.0, pass_dir=None, ao_dir=None):
+def _srgb(a):
+    a = np.clip(a, 0, 1)
+    return np.where(a <= 0.0031308, a * 12.92, 1.055 * np.power(np.maximum(a, 1e-8), 1 / 2.4) - 0.055).astype(np.float32)
+
+
+def bake(objs, mat, name, size, ss=2, ao_samples=32, ao_strength=0.5, ao_distance=4.0, cavity_strength=1.0, pass_dir=None, ao_dir=None):
     """bake_group (common.py) for the cliffs: colour and normal at `ss` times the atlas, box-filtered
     down; roughness, AO and the material's cavity at the atlas size. Writes <name>_{color,normal,orm}
     to blender/cache and puts the textured material on the objects. With `pass_dir`, every pass is kept
@@ -433,6 +527,11 @@ def bake(objs, mat, name, size, ss=2, ao_samples=32, ao_strength=0.4, ao_distanc
           f"cavity mean {cav[cov].mean():.3f}, occlusion mean {occ[cov].mean():.3f}", flush=True)
     col[:, :, 0:3] *= occ
     col[:, :, 3] = 1
+    # World round 31: encoded for the byte image. Its `pixels` are the stored bytes, not linear light, and
+    # round 30 wrote the linear values straight in: the atlas decoded at a quarter of its value (0.026 at the
+    # median for 0.12), its contrast and its reds drawn out by the same curve. That was the cliffs' near
+    # black in the shade and the painted stripes in the sun.
+    col[:, :, :3] = _srgb(col[:, :, :3])
     orm = np.concatenate([ao * cav, rough, np.zeros_like(ao), np.ones_like(ao)], axis=2)
     imgs = {}
     for key, arr, cs in (("color", col, "sRGB"), ("normal", nrm, "Non-Color"), ("orm", orm, "Non-Color")):
