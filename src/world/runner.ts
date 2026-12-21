@@ -47,6 +47,8 @@ export type Obstacle = 'jump_log' | 'leap_gap' | 'slide' | 'vault' | 'turn_cut_L
  * landing (slide: drop and rise; turn cuts: the plant). Real time divides by obstacleRate(); leap_gap's
  * flight (takeoff → land, nominally 0.5 s) is stretched to the gap instead (obstacleTiming()).
  */
+/** The turn cuts' run-in: 8 clip frames at the moves' cadence (1.945 strides/s) up to the plant's strike on 8/30. */
+const CUT_IN = (8 * 1.945) / 30 - 0.5;
 export const OBSTACLES: Record<Obstacle, { from: number; to: number; duration: number; takeoff: number; land: number }> = {
   // (Anim round 7: its run-out 6 frames longer, the arms crossing back into the gait before the hand-back; the
   // takeoff and landing are where they were.)
@@ -56,10 +58,16 @@ export const OBSTACLES: Record<Obstacle, { from: number; to: number; duration: n
   // between the two: 8-9 cm a frame at 5x.)
   jump_log: { from: 0, to: 0.148, duration: 33 / 30, takeoff: 5 / 30, land: 23 / 30 },
   leap_gap: { from: 0, to: 0.9725, duration: 36 / 30, takeoff: 6 / 30, land: 21 / 30 },
-  slide: { from: 0, to: 0.45, duration: 35 / 30, takeoff: 12 / 30, land: 26 / 30 },
+  // (Anim round 9: the rise is the stride's own left stance from the heel's strike on 25/30, so the clip ends on the
+  // gait's 10 frames later at the moves' cadence: runner_anim.py SL_TO. It handed back on 0.45 after a rise keyed as
+  // poses, the lead heel hovering forward over the stone between two plants: beam5's heel slide.)
+  slide: { from: 0, to: 0.6483, duration: 35 / 30, takeoff: 12 / 30, land: 26 / 30 },
   vault: { from: 0, to: 0.5, duration: 31 / 30, takeoff: 5 / 30, land: 23 / 30 },
-  turn_cut_L: { from: 0, to: 0, duration: 18 / 30, takeoff: 8 / 30, land: 8 / 30 },
-  turn_cut_R: { from: 0.5, to: 0.5, duration: 18 / 30, takeoff: 8 / 30, land: 8 / 30 },
+  // (Anim round 9: the cuts start 0.0187 of a stride before the strike (runner_anim.py CUT_IN): their run-in now steps
+  // on at the moves' cadence and still plants on 8/30. From 0 / 0.5 it ran 3.6% slower than the stride it is played
+  // at, and the planted ball skidded 3.6-4.7 cm a frame as the cut began at 5x.)
+  turn_cut_L: { from: 1 - CUT_IN, to: 0, duration: 18 / 30, takeoff: 8 / 30, land: 8 / 30 },
+  turn_cut_R: { from: 0.5 - CUT_IN, to: 0.5, duration: 18 / 30, takeoff: 8 / 30, land: 8 / 30 },
   stumble_land: { from: -1, to: 0.6, duration: 19 / 30, takeoff: 0, land: 2 / 30 },
 };
 /** The stride cadence the moves were authored at (one stride cycle per ~0.51 s of clip time). */
@@ -207,7 +215,7 @@ const EVENTS: Record<string, [number, Foot, number][]> = {
   win_cheer_big: [[0.133, 'R', 0.6], [0.333, 'L', 0.5], [0.567, 'R', 0.42], [0.833, 'L', 0.35], [1.0, 'R', 0.45], [1.967, 'R', 0.2], [2.167, 'L', 0.2], [2.367, 'R', 0.2], [2.567, 'L', 0.2], [3.5, 'L', 0.7], [3.51, 'R', 0.7], [4.07, 'L', 0.7], [4.08, 'R', 0.7]],
   jump_log: [[0.167, 'L', 0.6], [0.767, 'R', 1], [1.054, 'L', 0.6]],
   leap_gap: [[0.2, 'L', 0.7], [0.7, 'L', 1], [0.96, 'R', 0.9]],
-  slide: [[0.4, 'L', 0.6], [0.867, 'L', 0.6]],
+  slide: [[0.4, 'L', 0.6], [0.833, 'L', 0.7], [1.09, 'R', 0.5]],
   vault: [[0.167, 'L', 0.6], [0.467, 'R', 0.3], [0.767, 'L', 0.9]],
   turn_cut_L: [[0.267, 'R', 0.85]],
   turn_cut_R: [[0.267, 'L', 0.85]],

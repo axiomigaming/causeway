@@ -25,6 +25,7 @@
 // again at the sprint's and the dash's tier (log5 … blocks20: the run-outs keyed on those strides), corner,
 // cash1.5, cash5, cash20, cash60, fall_start, and each crash variant: chasm0/1, gate0/1, rock0/1/2,
 // pillar0/1, trip0, ledge0 (a kind the build does not have yet is staged as whatever the game falls back to).
+// A crash name may carry a multiplier (ledge0@5: at 5x, not 3x); run1, run5, run20, run60 film a plain stretch of run there.
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import * as THREE from 'three';
@@ -49,13 +50,24 @@ const KEEP = process.argv.includes('--keep');
 const TAIL = +arg('tail', 4);
 // --strip-every <n>: draw every nth strip frame only (a long clip reviewed at a lower rate; the flags still see every frame).
 const STRIP_EVERY = +arg('strip-every', 1);
+// --strip-at a-b[:n],...: frame windows drawn into the strip whatever clip plays (every nth frame; default 1): one long
+// film (cash60) then shows the start, the run at each tier and the escape in one strip.
+const STRIP_AT = arg('strip-at', '')
+  .split(',')
+  .filter(Boolean)
+  .map((w) => {
+    const [r, n] = w.split(':');
+    const [a, b] = r.split('-').map(Number);
+    return [a, b, Number(n ?? 1)];
+  });
 // --reanalyse: no filming; recompute the flags from the raw samples a previous run saved in --out.
 const REANALYSE = process.argv.includes('--reanalyse');
 const FPS = 30;
 /** The water's surface (src/world/water.ts WATER_Y). */
 const WATER_Y = -2.2;
-const W = 1280;
-const H = 720;
+// --size WxH: the viewport (default 1280x720). The strips crop the same part of the frame, scaled, so a half-size
+// film (640x360) gives the same tiles at a quarter of SwiftShader's cost.
+const [W, H] = arg('size', '1280x720').split('x').map(Number);
 mkdirSync(`${OUT}/frames`, { recursive: true });
 
 // ------------------------------------------------------------------ sequences
@@ -84,9 +96,16 @@ function seq(name) {
     return { name, events: [[L, 'lead'], [at, 'cashout']], from: at - 90, to: at + 240 };
   }
   if (name === 'fall_start') return { name, events: [[L, 'lead'], [L + 15, 'crash:start']], from: L - 10, to: L + 240 };
-  const m = /^(chasm|gate|rock|pillar|trip|ledge)(\d)$/.exec(name);
+  // (A plain stretch of run at a multiplier: run1, run5, run20, run60.)
+  const mr = /^run([\d.]+)$/.exec(name);
+  if (mr) {
+    const at = runAt + runFrames(Number(mr[1]));
+    return { name, events: [[L, 'lead']], from: Math.max(at - 30, runAt + 15), to: Math.max(at, runAt + 45) + 60 };
+  }
+  // (A crash at another multiplier than 3: ledge0@5 — the ledge stages only where the course allows it.)
+  const m = /^(chasm|gate|rock|pillar|trip|ledge)(\d)(?:@([\d.]+))?$/.exec(name);
   if (m) {
-    const at = runAt + runFrames(3);
+    const at = runAt + runFrames(m[3] ? Number(m[3]) : 3);
     return { name, events: [[L, 'lead'], [at, `crash:${m[1] === 'rock' ? 'rockfall' : m[1]}:${m[2]}`]], from: at - 60, to: at + 210 };
   }
   throw new Error(`unknown sequence ${name}`);
@@ -607,6 +626,8 @@ const summary = [];
 const timeline = {};
 for (const name of SEQS) {
   const S = seq(name);
+  // (Strip windows before the measured window widen it: those frames must be sampled to be drawn.)
+  if (STRIP_AT.length) S.from = Math.min(S.from, ...STRIP_AT.map((w) => w[0]));
   if (REANALYSE) {
     if (!existsSync(`${OUT}/raw-${name}.json`)) {
       console.log(`${name.padEnd(10)} no raw samples (not filmed)`);
@@ -744,9 +765,10 @@ async function filmOn(page, name, S) {
     if (f < S.from) continue;
     const smp = await page.evaluate((f) => window.__ma.sample(f), f);
     frames.push(smp);
-    if (STRIP.size) {
+    if (STRIP.size || STRIP_AT.length) {
       if (STRIP.has(smp.clip)) stripTail = TAIL;
-      if (stripTail-- > 0 && f % STRIP_EVERY === 0) {
+      const at = STRIP_AT.find(([a, b]) => f >= a && f <= b);
+      if ((stripTail-- > 0 && f % STRIP_EVERY === 0) || (at && (f - at[0]) % at[2] === 0)) {
         mkdirSync(`${OUT}/strip`, { recursive: true });
         await page.evaluate(() => window.__ma.draw());
         const file = `${OUT}/strip/${name}-f${String(f).padStart(4, '0')}.jpg`;
@@ -810,7 +832,8 @@ async function filmOn(page, name, S) {
   }
   // The eye-check strip: the move frame by frame, cropped to the runner's part of the chase shot.
   if (strip.length) {
-    const cw = 640, ch = 540, cx = (W - cw) >> 1, cy = H - ch - 40;
+    const k = W / 1280;
+    const cw = Math.round(640 * k), ch = Math.round(540 * k), cx = (W - cw) >> 1, cy = H - ch - Math.round(40 * k);
     const tw = 320, th = 270, cols = 8;
     const tiles = [];
     for (let i = 0; i < strip.length; i++) {
