@@ -17,7 +17,7 @@ import { CRASH_CLIPS, crashStaging, escapeStaging, intensityOf, nextBeat, progre
 import { Runner, setRunnerLight, type RunnerAnim } from '../world/runner';
 import { isLand, PATH_HALF } from '../world/sections';
 import { Track, isUnderWay, type TileSlot } from '../world/track';
-import type { Look } from '../world/look';
+import { HEMI_REF, type Look } from '../world/look';
 import { WATER_Y, Water } from '../world/water';
 import { foliageUniforms } from '../world/foliage';
 import { Ambient } from './ambient';
@@ -91,7 +91,7 @@ export function speedOf(intensity: number): number {
 
 const DUST = new THREE.Color('#d9b48a');
 const DUST_DARK = new THREE.Color('#8a7058');
-const SPRAY = new THREE.Color('#e9f2ee');
+const BUBBLE = new THREE.Color('#c4d2cf');
 /** Round 20: dust turning in the ledge's shaft of sun. */
 const MOTE = new THREE.Color('#fff0cf');
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -115,8 +115,25 @@ const LEDGE_SHAFT_LATE = 2;
 /** Fill light in the undercroft: the stone's albedo added as emission (out of the sun down there,
  *  the masonry, the floor and his body ran together brown on brown). (World round 29: the bounce of
  *  the sun shaft off the floor and walls, stronger — the desktop end shot in a dark stone world was
- *  murky.) */
-const LEDGE_FILL = 0.65;
+ *  murky.) (FX round 9: 0.65 → 0.06. Laid on evenly, it washed every joint and edge out of the trough: a
+ *  flat, hazy pink the figure sank into. The open sky lights the shade now, and the staging fill, which has a
+ *  direction, does the rest: see Game.endFill.) */
+const LEDGE_FILL = 0.06;
+/**
+ * FX round 9: the strength of the water's own splash (its rings and churned core, src/world/water.ts) where a
+ * body goes in. At 1.2 its core — a white disc with a dark eye in its noise — was the bright "donut" / "8" on the
+ * water a second after the entry (the bubbles and mist were not it: hidden, it stayed). The white water and
+ * the foam over the hole are fxSplash's; the water keeps its rings.
+ */
+const BODY_RIPPLE = 0.5;
+/**
+ * FX round 9: the fall's end-shot staging fill per crash kind (see Game.endFill): the ledge (its trough's wall and
+ * the fallen slabs a dark mass beside the card) and the pier (a dark scene, the pier half in shade) most.
+ */
+const END_FILL: Record<string, number> = { ledge: 1, pillar: 1, trip: 0.6, rockfall: 0.5, gate: 0.5, default: 0.4 };
+/** How far the end-shot fill comes up at full strength (× the world's fill), and the figure's extra sky lift. */
+const END_FILL_GAIN = 1.3;
+const END_FIGURE_LIFT = 0.35;
 /**
  * Crash round 6, the trip: the hooked drum rolls after him and comes to rest across his calves at
  * fall_trip's clip time TRIP_PIN_T (s), TRIP_PIN_AT m beyond where the clip starts (the calves'
@@ -181,10 +198,6 @@ function boxAtDensity(w: number, h: number, d: number, tile: number): THREE.BoxG
 const BRAKE_AREA = BRAKE_KEYS.slice(1).reduce((a, [u1, v1], i) => a + ((u1 - BRAKE_KEYS[i]![0]) * (v1 + BRAKE_KEYS[i]![1])) / 2, 0);
 /** Tints for the lit dust clouds (multiplied by their sun and shade colours). */
 const DUST_T = new THREE.Color(0.92, 0.76, 0.6);
-const MIST_T = new THREE.Color(1.05, 1.08, 1.08);
-/** Crash round 6: white water (billows' shade is a warm brown; lifted and cooled toward water's grey-blue). */
-const WATER_T = new THREE.Color(1.95, 2.2, 2.3);
-const FOAM_T = new THREE.Color(1.7, 1.95, 2.0);
 /** Queue and cloud tag for run-time danger cues (cleared on an escape). */
 const CUE = 1;
 
@@ -518,7 +531,7 @@ export class Game {
     this.sunDisc.visible = (L.sunDisc ?? 1) > 0;
     this.sun.shadow.intensity = L.shadow ?? 1;
     causticUniforms.uRainWet.value = L.wet ?? 0;
-    this.post.lookExposure = L.name === 'storm' ? 1.14 : 1;
+    this.post.lookExposure = L.exposure ?? 1;
   }
 
   private moodSun = new THREE.Color();
@@ -555,8 +568,9 @@ export class Game {
     this.moodSun.setHex(L.sun);
     if (!storm) this.moodSun.lerp(DUSK_SUN, 0.55 * d);
     this.sun.color.copy(this.moodSun);
-    this.sun.intensity = L.sunI * (1 - (storm ? 0.3 : 0.38) * d);
-    this.fill.intensity = L.fillI * (1 - 0.3 * d);
+    this.sun.intensity = L.sunI * (1 - (storm ? 0.62 : 0.38) * d);
+    this.sun.shadow.intensity = (L.shadow ?? 1) * (storm ? 1 - 0.45 * d : 1);
+    this.fill.intensity = this.fillBase = L.fillI * (1 - 0.3 * d);
     // Sky and haze: darker, bruised slate; thicker air.
     const t = L.skyTint ?? [1, 1, 1];
     setSkyLook(
@@ -605,8 +619,9 @@ export class Game {
       const y = lumOf(c);
       return out.setRGB(y + (c.r - y) * 0.5, y + (c.g - y) * 0.5, y + (c.b - y) * 0.5).multiplyScalar(scale);
     };
-    const kHemi = this.hemi.intensity / 0.4;
-    soft(this.hemi.color, this.liftSky, RUNNER_SKY_SCALE);
+    const kHemi = this.hemi.intensity / HEMI_REF;
+    // (FX round 9: in a fall's end shot the figure takes a little more of the sky's lift: see endFill.)
+    soft(this.hemi.color, this.liftSky, RUNNER_SKY_SCALE * (1 + END_FIGURE_LIFT * this.endFill));
     soft(this.hemi.groundColor, this.liftGround, RUNNER_GROUND_SCALE);
     const sc = this.sun.color;
     const m = Math.max(sc.r, sc.g, sc.b, 1e-3);
@@ -1063,16 +1078,18 @@ export class Game {
           float moss = smoothstep(0.5, 0.66, diffuseColor.g / max(diffuseColor.r, 1e-3));
           // (The masonry's damp lower course is a dark green-black speckle: that goes to the
           // stone's mean colour, darkened a little, rather than to its own near-black.)
-          vec3 stoneMean = vec3(0.26, 0.165, 0.11);
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(lum * vec3(1.45, 0.92, 0.62), stoneMean * 0.8, smoothstep(0.12, 0.03, lum)), moss * 0.9);
+          // (FX round 9: the stone's hue as the worlds' own now is, a grey tan. At 1.45 : 0.92 : 0.62 the pier and
+          // the undercroft stood out salmon pink against it. The undercroft a step darker, so he reads on it.)
+          vec3 stoneMean = vec3(0.225, 0.175, 0.134);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(lum * vec3(1.24, 0.97, 0.74), stoneMean * 0.8, smoothstep(0.12, 0.03, lum)), moss * 0.9);
           // And the atlas's low-frequency mottling at half its contrast (grey blotches at 2-3 m):
           // brightness drawn halfway toward the stone's mean; the carving stays in the normals.
           float l2 = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-          diffuseColor.rgb *= mix(1.0, 0.2 / max(l2, 0.02), 0.5);
+          diffuseColor.rgb *= mix(1.0, ${fill ? '0.14' : '0.19'} / max(l2, 0.02), 0.5);
           // And the atlas's small painted leaves (red and green flecks: confetti at 2-3 m) go to
           // the stone's own hue.
           float l3 = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-          diffuseColor.rgb = mix(diffuseColor.rgb, l3 * vec3(1.45, 0.92, 0.62), 0.55);
+          diffuseColor.rgb = mix(diffuseColor.rgb, l3 * vec3(1.24, 0.97, 0.74), 0.55);
         }
         #include <roughnessmap_fragment>`,
       );
@@ -2318,13 +2335,12 @@ export class Game {
         p.setY(WATER_Y);
         this.splashCrown(p, 1);
         this.splashAt = p.clone();
-        this.water.splash(p.x, p.z, 1.2);
-        B.puff(p, { count: 2, spread: 1.0, jitter: 0.6, vel: new THREE.Vector3(0, 1.6, 0), size: [0.6, 1.8], life: 1.4, alpha: 0.2, tint: MIST_T, rise: 0.2, floor: WATER_Y });
+        this.water.splash(p.x, p.z, BODY_RIPPLE);
         this.later(0.16, () => this.splashColumn(p, 1));
         for (let k = 1; k <= 9; k++) this.later(0.35 + k * 0.24, () => this.splashBubbles(p, 1.0 + k * 0.12, 1 - k * 0.07));
-        // Rings again where he went under, as the bubbles break.
-        this.later(1.2, () => this.water.splash(p.x, p.z, 0.45));
-        this.later(2.6, () => this.water.splash(p.x, p.z, 0.3));
+        // Rings again where he went under, as the bubbles break (faint: see BODY_RIPPLE).
+        this.later(1.2, () => this.water.splash(p.x, p.z, 0.22));
+        this.later(2.6, () => this.water.splash(p.x, p.z, 0.18));
         this.sounds.impact(0.9, true);
         this.rig.addTrauma(0.15);
       });
@@ -2503,16 +2519,13 @@ export class Game {
           });
         } else this.later(1.75, () => {
           const p = this.runner.root.position.clone().addScaledVector(h.fwd, 0.4).setY(WATER_Y);
-          // Round 18: a crown, not a cotton ball. Droplets leave a ring round the entry, outward and
-          // up, and fall back under gravity; a narrow column follows him down; only a thin veil of
-          // mist. The white water, the rings running out through the normals and the foam that
-          // breaks up over 2–3 s are the water shader's (splash()).
+          // His splash (fxSplash: crown, plume, foam that breaks up over ~5 s), and the rings running out
+          // through the water's own normals (Water.splash).
           this.splashCrown(p, 1);
           // Camera round 3: where he went in, for the held shot (and the ripples it keeps).
           this.splashAt = p.clone();
           this.rippleAt = this.worldT + 3;
-          B.puff(p, { count: 2, spread: 1.0, jitter: 0.6, vel: new THREE.Vector3(0, 1.6, 0), size: [0.6, 1.8], life: 1.4, alpha: 0.2, tint: MIST_T, rise: 0.2, floor: WATER_Y });
-          this.water.splash(p.x, p.z, 1.2);
+          this.water.splash(p.x, p.z, BODY_RIPPLE);
           // The column as he goes under, then bubbles breaking on the surface where he went.
           this.later(0.18, () => this.splashColumn(p, 1));
           for (let k = 1; k <= 9; k++) this.later(0.35 + k * 0.24, () => this.splashBubbles(p, 1.1 + k * 0.12, 1 - k * 0.07));
@@ -3204,16 +3217,15 @@ export class Game {
       return;
     }
     if (e.water) {
-      // Spray thrown up, a mist that hangs, and a shockwave spreading over the water.
+      // White water thrown up, and a shockwave spreading over the water.
       const heavy = Math.min(1.5, e.mass * Math.max(0.5, e.speed / 8));
       // Round 18: droplets in a crown (small, hard, falling back), not big soft sprites: those
       // piled up into a white cotton ball over the water seen from above.
       this.splashCrown(e.pos.clone().setY(WATER_Y), Math.max(0.2, Math.min(0.75, heavy * 0.55)));
       if (heavy > 0.25) {
-        B.puff(e.pos, { count: 1 + Math.round(heavy), spread: 0.8 + heavy, jitter: 0.6, vel: new THREE.Vector3(0, 1.2 + heavy, 0), size: [0.5, 1.2 + 1.2 * heavy], life: 1.3, alpha: 0.18, tint: MIST_T, rise: 0.2, floor: WATER_Y });
         // Round 17: the shockwave is waves through the water's own normals and churned foam (a ring
         // decal read as a flat white circle up close).
-        this.water.splash(e.pos.x, e.pos.z, 0.4 + 0.5 * Math.min(1, heavy));
+        this.water.splash(e.pos.x, e.pos.z, 0.3 + 0.4 * Math.min(1, heavy));
       }
       this.sounds.impact(heavy * 0.6, true);
       this.debrisSound('debris_splash', heavy * 0.7);
@@ -3809,6 +3821,66 @@ export class Game {
 
   private tmpChest = new THREE.Vector3(); // perf
   private tmpScreen = new THREE.Vector2(); // perf
+  /**
+   * FX round 9: the fall's end-shot staging light, 0..1 (two thirds of it from the moment it goes wrong — the
+   * loss itself was the darkest, hardest frame to read — and all of it with the result card). The world's fill (a
+   * shadowless directional light, weak beside the sun) swings round from opposite the sun to over the lens's
+   * shoulder and comes up, so what the lens sees of the figure and the prop that brought him down — the ledge's
+   * trough walls and slabs, the toppled pier — reads out of the shade without moving anything; the figure
+   * takes a little more of its sky lift too. Per kind (END_FILL): strongest where the end shot sits in shade.
+   */
+  private endFill = 0;
+  private fillBase = 1.15;
+  private figA = new THREE.Vector3();
+  private figB = new THREE.Vector3();
+  /** FX round 9: where the figure is on screen, for the dust that thins over him (Billows.setFigure). */
+  private figureForDust(cam: THREE.PerspectiveCamera, rp: THREE.Vector3): void {
+    const P = this.figA;
+    const pts = this.stage === 'crash' || this.stage === 'cashout' ? this.rig.bodyPts : null;
+    const n = pts?.length ? pts.length : 2;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    let depth = 0;
+    let seen = 0;
+    for (let i = 0; i < n; i++) {
+      if (pts?.length) P.copy(pts[i]!);
+      else P.copy(rp).setY(rp.y + 1.8 * i);
+      P.project(cam);
+      if (P.z > 1) continue;
+      depth += pts?.length ? this.figB.copy(pts[i]!).applyMatrix4(cam.matrixWorldInverse).z : this.figB.copy(rp).applyMatrix4(cam.matrixWorldInverse).z;
+      seen++;
+      x0 = Math.min(x0, P.x);
+      x1 = Math.max(x1, P.x);
+      y0 = Math.min(y0, P.y);
+      y1 = Math.max(y1, P.y);
+    }
+    if (!Number.isFinite(x0)) {
+      this.cine.billows.setFigure(0, 0, 0.1, 0.1, 0, 0);
+      return;
+    }
+    // (At least a body's width across: his feet and head alone stack in a line.)
+    const hh = Math.max(0.03, (y1 - y0) / 2 + 0.03);
+    const hw = Math.max((x1 - x0) / 2 + 0.03, (hh * 0.32) / Math.max(0.3, cam.aspect));
+    this.cine.billows.setFigure((x0 + x1) / 2, (y0 + y1) / 2, hw, hh, -depth / Math.max(1, seen), 1);
+  }
+  private endFillPos = new THREE.Vector3();
+  private stageFill(rawDt: number, cam: THREE.PerspectiveCamera): void {
+    const want = this.stage === 'crash' ? (END_FILL[this.crashKind] ?? END_FILL.default!) * Math.max(0.65 * Math.min(1, this.stageT / 0.4), Math.min(1, this.rig.revealK * 1.4)) : 0;
+    this.endFill += (want - this.endFill) * (1 - Math.exp(-rawDt * 2.2));
+    this.fill.intensity = this.fillBase * (1 + END_FILL_GAIN * this.endFill);
+    if (this.endFill < 1e-3) return;
+    const k = this.endFill;
+    const t = this.fill.target.position;
+    // Over the lens's shoulder: from the lens toward him, lifted, a little to the side away from the sun.
+    const P = this.endFillPos.copy(cam.position).sub(t).setY(0);
+    const d = Math.max(1e-3, P.length());
+    P.multiplyScalar(1 / d);
+    const side = Math.sign(P.x * this.sunDir.z - P.z * this.sunDir.x) || 1;
+    P.set(P.x - P.z * 0.45 * side, 0, P.z + P.x * 0.45 * side).normalize().multiplyScalar(10).add(t).setY(t.y + 6.5);
+    this.fill.position.lerp(P, Math.min(1, k * 1.5));
+  }
   private frame(rawDt: number, render = true): void {
     this.lastFrameAt = performance.now();
     const t0 = performance.now();
@@ -4023,7 +4095,8 @@ export class Game {
     const dangerTarget = this.stage === 'run' ? Math.max(0, (P.heat - 0.35) / 0.65) * 0.55 : 0;
     this.fx.danger += (dangerTarget - this.fx.danger) * (1 - Math.exp(-dt * 2));
     // The fall's grade: cold, but capped so the runner and the hazard stay readable.
-    const coldTarget = this.stage === 'crash' ? Math.min(0.55, this.stageT * 0.6) : 0;
+    // (FX round 9: at 0.55 the frames of the loss itself were a grey murk; it keeps the mood at two thirds of that.)
+    const coldTarget = this.stage === 'crash' ? Math.min(0.36, this.stageT * 0.6) : 0;
     this.fx.cold += (coldTarget - this.fx.cold) * (1 - Math.exp(-rawDt * 3));
     if (this.rev) {
       if (this.worldT >= this.rev.impactAt) this.rev.t += rawDt;
@@ -4256,7 +4329,7 @@ export class Game {
     // went under still stirs — a soft ring and a few bubbles every 1.4 s — so the eye has a place.
     if (this.rig.gapLip && this.splashAt && this.worldT >= this.rippleAt) {
       this.rippleAt = this.worldT + 1.4;
-      this.water.splash(this.splashAt.x, this.splashAt.z, 0.35);
+      this.water.splash(this.splashAt.x, this.splashAt.z, 0.2);
       this.rippleBubbles(this.splashAt);
     }
     this.rig.gapSplash = this.rig.gapLip ? this.splashAt : null;
@@ -4297,8 +4370,10 @@ export class Game {
     // close-in to swing off him — so once it is chosen the pan starts 0.8 s ahead of the card, and he
     // is beside it as it lands.)
     const ledgeHeld = this.stage === 'crash' && this.crashKind === 'ledge' && this.rig.pitChosen;
-    const lead = ledgeHeld ? 0.8 : 0.5;
-    this.rig.revealSoon = !!this.rev && (this.stage === 'cashout' || ledgeHeld) && ((this.worldT >= this.rev.impactAt && this.rev.t >= this.rev.after - lead) || this.stageT >= this.rev.cap - lead);
+    // (FX round 9: the pillar too. Its card came up square over him.)
+    const pierHeld = this.stage === 'crash' && this.crashKind === 'pillar' && this.rig.closeIn > 0;
+    const lead = ledgeHeld || pierHeld ? 0.8 : 0.5;
+    this.rig.revealSoon = !!this.rev && (this.stage === 'cashout' || ledgeHeld || pierHeld) && ((this.worldT >= this.rev.impactAt && this.rev.t >= this.rev.after - lead) || this.stageT >= this.rev.cap - lead);
     this.rig.update(rawDt * (this.stage === 'crash' || this.stage === 'cashout' ? Math.max(this.timeScale, 0.55) : 1), subject, this.runner.root.rotation.y, this.stage === 'run' || (this.stage === 'cashout' && this.runOn) ? I : 0);
     const cam = this.rig.camera;
     // (The ceiling and the guard run inside rig.update, before its output spring: see preOutput.)
@@ -4362,6 +4437,7 @@ export class Game {
     setWorldDrive(this.stage === 'run' || this.stage === 'crash' || this.stage === 'cashout' ? this.prog.heat : 0);
     const mood = stepMood(dt, I);
     this.applyMood(mood.drive, mood.gust);
+    this.stageFill(rawDt, cam);
     // Round 13: in a low, warm sun the runner wears a faint gold rim (the escape's rim, at a sliver of
     // its strength), so his silhouette lifts off the stone; none in the flat light of morning or storm.
     // The escape sets its own, stronger rim.
@@ -4426,6 +4502,7 @@ export class Game {
     this.spray.update(dt, cam.aspect);
     this.grit.update(dt, cam.aspect);
     if (this.stage === 'cashout') this.cine.pool.place(rp, 1.5 + (this.escape?.g ?? 0));
+    this.figureForDust(cam, rp);
     this.cine.update(dt, rawDt, cam, this.sunDir, this.worldT, this.renderer.domElement.height / (2 * Math.tan((cam.fov * Math.PI) / 360)));
     // Tension ramp (grade, vignette, dust in the air): from the live multiplier only, while running;
     // it eases back once the round settles (the fall's cold and the escape's gold take over).
@@ -4611,7 +4688,7 @@ export class Game {
   private troughMat(kind: 'floor' | 'wall'): THREE.Material {
     let m = this.troughMats.get(kind);
     if (m) return m;
-    m = new THREE.MeshStandardMaterial({ color: kind === 'floor' ? 0x8a6a52 : 0x7a5e4a, roughness: 0.92, metalness: 0 });
+    m = new THREE.MeshStandardMaterial({ color: kind === 'floor' ? 0x6f6352 : 0x62574a, roughness: 0.92, metalness: 0 });
     // (The undercroft's fill: see LEDGE_FILL.)
     (m as THREE.MeshStandardMaterial).emissive.copy((m as THREE.MeshStandardMaterial).color).multiplyScalar(LEDGE_FILL);
     ensureDetailMap();
@@ -4828,29 +4905,13 @@ export class Game {
   }
 
   /**
-   * Crash round 6 (critic: "splash rings drawn as flat white streak sprites"): a splash has a body.
-   * The crown is white water — lit, self-shadowed billow sprites (fxBillows) thrown up and out off
-   * the rim of the cavity under gravity, so it rises as a ragged wall, tops out and falls back into
-   * itself — with only a fine scatter of streaked droplets over it, and churned foam spreading low
-   * on the surface after it (with the water's own rings and foam, Water.splash). Cosmetic RNG only.
+   * Something goes into the water: the white water itself (crown, plume, churned foam: fxSplash), a scatter
+   * of fine streaked droplets over it, and nothing soft (mist and cloud sprites read as cotton). `k` scales it
+   * (1 a body, 0.2–0.75 stones). The rings after it are the water's own: Water.splash.
    */
   private splashCrown(p: THREE.Vector3, k: number): void {
-    const B = this.cine.billows;
     const sk = Math.sqrt(k);
-    const at = this.splashV1;
-    const vel = this.splashV2;
-    // The wall of white water round the rim.
-    // (Small, dense and quick: sprites a metre or two across, lingering, read as cotton clouds over the
-    // water — the round 18 complaint — not as water thrown up and falling back.)
-    const ring = Math.max(5, Math.round(18 * k));
-    for (let i = 0; i < ring; i++) {
-      const a = (i / ring) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
-      const r0 = (0.2 + 0.25 * k) * (0.8 + Math.random() * 0.4);
-      at.set(p.x + Math.cos(a) * r0, WATER_Y + 0.08, p.z + Math.sin(a) * r0);
-      const out = (0.8 + 1.1 * k) * (0.8 + Math.random() * 0.5);
-      vel.set(Math.cos(a) * out, (2.6 + 2.4 * sk) * (0.8 + Math.random() * 0.35), Math.sin(a) * out);
-      B.puff(at, { count: 1, spread: 0.06, jitter: 0.2, vel, size: [0.07 + 0.07 * k, 0.2 + 0.24 * k], life: 0.5 + 0.3 * k, alpha: 0.9, tint: WATER_T, rise: -9.8, drag: 0.3, floor: WATER_Y });
-    }
+    this.cine.splash.entry(p.x, WATER_Y, p.z, k);
     // Fine droplets over it: few, small and faint (the crown itself is the white water above).
     const b = this.spray.budget;
     const n = Math.round(34 * k * b);
@@ -4869,40 +4930,13 @@ export class Game {
       e.alpha = 0.55;
       this.spray.emit(e);
     }
-    // A low skirt of white water as the crown falls back into the cavity (the churned foam and the rings
-    // after it are the water's own: Water.splash).
-    const foam = Math.max(2, Math.round(6 * k));
-    for (let i = 0; i < foam; i++) {
-      const a = (i / foam) * Math.PI * 2 + Math.random();
-      at.set(p.x + Math.cos(a) * 0.3 * k, WATER_Y + 0.04, p.z + Math.sin(a) * 0.3 * k);
-      vel.set(Math.cos(a) * (0.6 + 0.8 * k), 0.6, Math.sin(a) * (0.6 + 0.8 * k));
-      B.puff(at, { count: 1, spread: 0.1, jitter: 0.15, vel, size: [0.12 + 0.1 * k, 0.3 + 0.3 * k], life: 0.7 + 0.3 * k, alpha: 0.6, tint: FOAM_T, rise: -3, drag: 1.5, floor: WATER_Y });
-    }
-    // A breath of fine mist at the impact, low and quickly gone.
-    this.particles.burst(p, Math.round(8 * k), { spread: 1.0, up: 1.2, speed: 1.2, size: 0.35, life: 0.7, color: SPRAY, alpha: 0.18, gravity: 2, drag: 1.5, grow: 1.2 });
   }
-  private splashV1 = new THREE.Vector3();
-  private splashV2 = new THREE.Vector3();
   private splashDrop = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), size: 0.01, life: 1, alpha: 0.6, gravity: 9.8, drag: 0.3 };
 
-  /**
-   * The column that follows a body down (crash round 6): a narrow trunk of white water shooting up
-   * out of the cavity as it closes, topping out ~2 m up and collapsing back into the foam. Billow
-   * sprites under gravity (volume, light and shade), a few streaked droplets off its head.
-   */
+  /** The column shot up as the water closes over a body: its trunk (fxSplash) and streaked droplets off its head. */
   private splashColumn(p: THREE.Vector3, k: number): void {
-    const B = this.cine.billows;
     const sk = Math.sqrt(k);
-    const at = this.splashV1;
-    const vel = this.splashV2;
-    const n = Math.max(4, Math.round(10 * k));
-    for (let i = 0; i < n; i++) {
-      // Stacked: the later sprites leave faster, so the trunk stretches up as one body.
-      const u = i / Math.max(1, n - 1);
-      at.set(p.x + (Math.random() - 0.5) * 0.2, WATER_Y + 0.1, p.z + (Math.random() - 0.5) * 0.2);
-      vel.set((Math.random() - 0.5) * 0.4, (3.6 + 3.2 * u) * sk, (Math.random() - 0.5) * 0.4);
-      B.puff(at, { count: 1, spread: 0.05, jitter: 0.1, vel, size: [0.09 + 0.05 * (1 - u), 0.22 + 0.12 * (1 - u)], life: 0.65 + 0.4 * u, alpha: 0.9, tint: WATER_T, rise: -9.8, drag: 0.2, floor: WATER_Y });
-    }
+    this.cine.splash.column(p.x, WATER_Y, p.z);
     const e = this.splashDrop;
     e.gravity = 9.8;
     e.drag = 0.15;
@@ -4920,7 +4954,8 @@ export class Game {
   /** Round 18: bubbles breaking on the surface over the entry, spreading as the foam drifts. */
   private splashBubbles(p: THREE.Vector3, spread: number, k: number): void {
     const n = Math.round(7 * k * this.particles.budget);
-    const e = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 1, size: 0.05, grow: 0.6, color: SPRAY, alpha: 0.7, drag: 2, gravity: 0 };
+    // (FX round 9: fainter and off pure white — at 0.7 and the spray's white they clipped to hot dots.)
+    const e = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 1, size: 0.05, grow: 0.6, color: BUBBLE, alpha: 0.45, drag: 2, gravity: 0 };
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = Math.sqrt(Math.random()) * spread;
@@ -4940,7 +4975,7 @@ export class Game {
   private rippleBubbles(p: THREE.Vector3): void {
     const rnd = () => ((this.rippleSeed = (this.rippleSeed * 16807) % 2147483647) - 1) / 2147483646;
     const n = Math.round(7 * 0.35 * this.particles.budget);
-    const e = { pos: new THREE.Vector3(), vel: new THREE.Vector3(0, 0.15, 0), life: 1, size: 0.05, grow: 0.6, color: SPRAY, alpha: 0.7, drag: 2, gravity: 0 };
+    const e = { pos: new THREE.Vector3(), vel: new THREE.Vector3(0, 0.15, 0), life: 1, size: 0.05, grow: 0.6, color: BUBBLE, alpha: 0.45, drag: 2, gravity: 0 };
     for (let i = 0; i < n; i++) {
       const a = rnd() * Math.PI * 2;
       const r = Math.sqrt(rnd()) * 0.9;

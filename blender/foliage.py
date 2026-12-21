@@ -156,26 +156,57 @@ def build_fern(rng):
 
 
 def build_vine(rng):
+    """Three hanging strands: a stem that shows, leaves in pairs down it, a bloom here and there.
+    (World round 31: the stem was a line three pixels wide that the mips and the alpha cut away, with a
+    scatter of leaves and as many bright flowers: from the way it read as confetti hanging in the air.)"""
+    _vine_draws(rng)
+    r = random.Random(3131)
     bm = bmesh.new()
-    for strand in range(3):
-        x0 = -0.28 + 0.28 * strand + rng.uniform(-0.05, 0.05)
+    for strand, (x0, end) in enumerate(((-0.52, -0.62), (0.04, -0.97), (0.55, -0.8))):
+        phase = r.uniform(0, 6.28)
+        y, k = 1.0, 0
+        x = x0 + 0.07 * math.sin(phase + y * 4.2) + 0.03 * math.sin(phase * 2.0 + y * 11.0)
+        while y > end:
+            ny = y - 0.055
+            nx = x0 + 0.07 * math.sin(phase + ny * 4.2) + 0.03 * math.sin(phase * 2.0 + ny * 11.0)
+            # (The stem thins toward its tip.)
+            w = 0.03 * (0.55 + 0.45 * (y - end) / (1.0 - end))
+            t0 = bmesh.new()
+            t0.faces.new([t0.verts.new(c) for c in ((x - w, y + 0.004, -0.02), (x + w, y + 0.004, -0.02), (nx + w, ny, -0.02), (nx - w, ny, -0.02))])
+            tone = hexcol(r.choice(("#5a5530", "#4c4a28", "#665c38")))
+            _add_colored(bm, t0, lambda co, tone=tone: (tone[0], tone[1], tone[2], 1))
+            t = (y - end) / (1.0 - end)
+            if k > 0:
+                for sd in (-1, 1):
+                    if r.random() < 0.82:
+                        a = math.radians(-90 + sd * r.uniform(22, 68))
+                        ln = r.uniform(0.11, 0.17) * (0.65 + 0.35 * t)
+                        _leaflet(bm, (x + sd * 0.012, y, 0.01 * (k % 3)), (math.cos(a) * 1.6, math.sin(a), r.uniform(-0.25, 0.25)), ln, 0.115 * (0.7 + 0.3 * t),
+                                 hexcol(r.choice(("#4f6b2a", "#5b7a30", "#46602a", "#6a8638", "#3f5626"))), seg=4, curl=r.uniform(-0.25, 0.25))
+            if r.random() < 0.035:
+                _flower(bm, (x + r.uniform(-0.05, 0.05), y, 0.06), 0.045, r.choice(("#e9d9d2", "#d98a9a")))
+            x, y, k = nx, ny, k + 1
+    return bm
+
+
+def _vine_draws(rng):
+    """What the round-5 vine drew from the shared generator: the cells modelled after it stay as they are."""
+    for _ in range(3):
+        rng.uniform(-0.05, 0.05)
         y = 0.98
-        x = x0
         while y > -0.95:
-            ny = y - 0.08
-            nx = x + rng.uniform(-0.02, 0.02)
-            _leaflet(bm, (x, y, 0), (nx - x, ny - y, 0), 0.085, 0.012, hexcol("#4f5a28"), seg=1)
+            y -= 0.08
+            rng.uniform(-0.02, 0.02)
             if rng.random() < 0.8:
                 for sd in (-1, 1):
                     if rng.random() < 0.7:
-                        a = math.radians(rng.uniform(200, 250) if sd < 0 else rng.uniform(-70, -20))
-                        _leaflet(bm, (x, y, 0), (math.cos(a), math.sin(a), 0), rng.uniform(0.06, 0.1), 0.06,
-                                 hexcol(rng.choice(LEAF_GREENS)), seg=3)
-            # Flowering vines: small five-petalled blooms, warm against the green.
+                        rng.uniform(200, 250) if sd < 0 else rng.uniform(-70, -20)
+                        rng.uniform(0.06, 0.1)
+                        rng.choice(LEAF_GREENS)
             if rng.random() < 0.16:
-                _flower(bm, (x + rng.uniform(-0.04, 0.04), y, 0.02), rng.uniform(0.035, 0.05), rng.choice(FLOWERS))
-            x, y = nx, ny
-    return bm
+                rng.uniform(-0.04, 0.04)
+                rng.uniform(0.035, 0.05)
+                rng.choice(FLOWERS)
 
 
 FLOWERS = ["#e8577a", "#f08a4b", "#f4d9e2", "#d9406a", "#f5b642"]
@@ -375,7 +406,8 @@ def build_banana(rng):
     return bm
 
 
-def render_atlas(size=2048):
+def render_atlas(size=2048, only=None):
+    """The leaf atlas; with `only` (a set of cell names), just those cells' renders in blender/cache/leaf_<cell>.png."""
     rng = random.Random(7)
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
@@ -403,10 +435,13 @@ def render_atlas(size=2048):
     builders = {"frond": build_frond, "fern": build_fern, "vine": build_vine, "grass": build_grass, "banana": build_banana,
                 "broad": build_broad, "cluster_s": build_cluster_s, "cluster": build_cluster, "drape": build_drape}
     for key, fn in builders.items():
-        solid = key in ("broad", "cluster_s", "cluster", "drape")
+        solid = key in ("broad", "cluster_s", "cluster", "drape", "vine")
         sc.cycles.samples = 64 if solid else 4
         sc.cycles.use_denoising = True
         bm = fn(rng)  # always built, so the rng stays in step for the modelled cells after it
+        if only and key not in only:
+            bm.free()
+            continue
         u0, v0, u1, v1 = CELLS[key]
         w, h = int((u1 - u0) * size), int((v1 - v0) * size)
         scanned = SCANNED and SC.available(key)
@@ -441,6 +476,8 @@ def render_atlas(size=2048):
         bpy.data.objects.remove(co)
     bpy.data.objects.remove(lo)
     sc.cycles.use_denoising = False
+    if only:
+        return None
     # Bleed colour into transparent texels so mipmaps don't fringe black.
     rgb = atlas[:, :, :3]
     a = atlas[:, :, 3:4]

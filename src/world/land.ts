@@ -169,7 +169,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     float n1 = gN(p * 0.35), n2 = gN(p * 1.7 + 4.0), n3 = gN(p * 6.0 + 9.0), n4 = gN(p * 19.0);
     vec3 soil = vec3(0.075, 0.055, 0.04) * (0.8 + 0.4 * n2);
     // Leaf litter: warm browns and ochres, a speckle of single leaves.
-    vec3 litter = mix(vec3(0.16, 0.09, 0.04), vec3(0.26, 0.17, 0.07), n3) * (0.75 + 0.5 * n4);
+    vec3 litter = mix(vec3(0.145, 0.095, 0.055), vec3(0.24, 0.175, 0.095), n3) * (0.75 + 0.5 * n4);
     vec3 c = mix(soil, litter, smoothstep(0.35, 0.65, n2 * 0.6 + n4 * 0.4));
     // Moss on the flats, in patches.
     float flat_ = smoothstep(0.75, 0.95, vGN.y);
@@ -186,21 +186,25 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       float strata = smoothstep(0.0, 0.5, abs(fract(bed) - 0.5)) * (0.5 + 0.5 * gN(rp * vec2(0.4, 1.5) + 3.0));
       float b1 = gN(rp * 0.7 + 7.0), b2 = gN(rp * 2.6 + 1.0);
       // (World round 26: real rock tones — a weathered buff-to-rust sandstone, not saturated orange.)
-      vec3 rock = mix(vec3(0.27, 0.19, 0.13), vec3(0.37, 0.28, 0.2), strata * 0.7 + b1 * 0.3) * (0.7 + 0.35 * b1 + 0.25 * b2);
+      // (World round 31: the cliffs' own grey-tan, and broken into blocks: wandering beds, runs and joints
+      // drawn as lines over a rust-brown slope were the grain of a plank, a bank across the water a barn roof.)
+      vec2 bp = rp * vec2(0.42, 0.7) + (vec2(gN(rp * 0.6 + 3.0), gN(rp * 0.6 + 17.0)) - 0.5) * 1.7;
+      float blk = gH(floor(bp) + 0.5), blk2 = gH(floor(bp * 2.6 + 4.0) + 0.5);
+      vec3 rock = mix(vec3(0.25, 0.215, 0.175), vec3(0.36, 0.32, 0.265), strata * 0.2 + b1 * 0.35 + b2 * 0.45) * (0.72 + 0.36 * blk + 0.18 * blk2) * (0.7 + 0.35 * b1 + 0.25 * b2);
       // (World round 25: the ledge where a bed ends in shadow, and the face a little darker: it read pale.)
-      rock *= mix(0.88, 0.55, smoothstep(0.78, 0.98, fract(bed)));
+      rock *= mix(1.0, 0.8, smoothstep(0.78, 0.98, fract(bed)) * smoothstep(0.4, 0.7, b1));
       float cav = uDetailReady > 0.0 ? texture2D(uDetailMap, rp * 0.45).b : 0.6;
       rock *= 0.55 + 0.75 * cav;
       // World round 26: weathering — dark varnish streaks running down the face, vertical joints in
       // shadow, pale lichen crusts in patches.
       float streak = smoothstep(0.55, 0.72, gN(vec2(rp.x * 1.6, rp.y * 0.12) + 5.0));
-      rock *= mix(1.0, 0.6, streak);
+      rock *= mix(1.0, 0.82, streak);
       float jn = abs(gN(vec2(rp.x * 0.55, rp.y * 0.05) + 13.0) - 0.5);
-      rock *= mix(0.45, 1.0, smoothstep(0.0, 0.035, jn));
+      rock *= mix(0.72, 1.0, smoothstep(0.0, 0.03, jn));
       float lich = smoothstep(0.62, 0.7, gN(rp * 2.4 + 21.0)) * smoothstep(0.45, 0.6, gN(rp * 0.4 + 2.0));
-      rock = mix(rock, vec3(0.3, 0.3, 0.25) * (0.8 + 0.4 * b2), lich * 0.6);
+      rock = mix(rock, vec3(0.3, 0.3, 0.25) * (0.8 + 0.4 * b2), lich * 0.25);
       // Moss and soil caught on the ledges.
-      rock = mix(rock, vec3(0.08, 0.1, 0.035), smoothstep(0.62, 0.8, gN(rp * 1.3 + 11.0)) * 0.6);
+      rock = mix(rock, mix(vec3(0.05, 0.068, 0.022), vec3(0.11, 0.135, 0.045), b2), smoothstep(0.4, 0.58, gN(rp * 0.45 + 11.0) * 0.55 + gN(rp * 2.1) * 0.25 + gN(rp * 5.3) * 0.2) * 0.9);
       c = mix(c, rock, steep * 0.95);
     }
     // Wet and dark where it shelves into the water.

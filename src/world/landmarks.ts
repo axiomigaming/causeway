@@ -172,8 +172,10 @@ export class Landmarks {
         c.emissive = HAZE.clone().multiplyScalar(0.11);
       }
       delete c.userData.wetStone;
+      // (World round 31: and weathered in broad stains and runs: the fallen head was one smooth, flesh-pink
+      // form.)
       // (World round 28: in the world's stone family, as the way's own masonry is.)
-      if (STONE.has(key)) patchWetStone(c, false, false, 0.9, false, false, true, key === 'rock' || key === 'cliff' ? 0.45 : 1, 0);
+      if (STONE.has(key)) patchWetStone(c, false, false, 0.9, false, false, true, key === 'rock' || key === 'cliff' ? 0.45 : 1, 1);
       this.hazed.set(id, c);
       m = c;
     }

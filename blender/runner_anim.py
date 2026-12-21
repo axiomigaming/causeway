@@ -11,6 +11,7 @@ solved from contacts (soles, knees, seat) so feet meet the ground; gait cycles
 add ballistic flight phases between stances.
 """
 import math
+import numpy as np
 import os
 
 import bpy
@@ -285,7 +286,6 @@ def configure(rig):
     global R_PAW
     R_PAW = _reach(math.radians(5))
     _HCACHE.clear()
-    _VCACHE.clear()
     _CYC.clear()
     print(f"  anim rig rest angles: thigh {math.degrees(THIGH0):+.1f}° knee {math.degrees(K0):+.1f}° shin {math.degrees(A0):+.1f}°", flush=True)
     print(f"  anim rig: thigh {LT:.3f} shin {LS:.3f} hip {HIP_Z:.3f} ±{HIP_W:.3f}  sole {[(round(a, 3), round(b, 3)) for a, b in SOLE]}", flush=True)
@@ -302,34 +302,35 @@ G_ACC = 9.81
 #   swing   (swing fraction, thigh from vertical forward +, knee flexion, ankle) keys between toe-off and strike
 #   hp/hp_a pelvis anterior tilt and its wobble; hyaw/hroll pelvis rotation and drop amplitudes
 #   lean    trunk lean over the pelvis; chest: shoulder counter-rotation (× the pelvis's); head_down: gaze
+#   flex, lag    the trunk's give as each stance loads (rad), and how far the shoulders trail the pelvis (cycles)
 #   arm_f/arm_b  upper arm forward / back of the trunk at the peaks; el_f/el_b the elbow there
 RUN = dict(
-    v=6.6, ts=0.223, D=0.8, xtd=0.2, frames=96,
-    knee=(0.5, 0.92, 0.42),
-    af=[(0.0, 0.06), (0.15, 0.0), (0.4, -0.06), (0.7, -0.36), (1.0, -0.82)],
-    swing=[(0.13, -0.3, 0.9, 0.45), (0.35, 0.2, 1.9, 0.2), (0.57, 0.76, 1.6, -0.08),
-           (0.7, 0.84, 1.2, -0.18), (0.86, 0.62, 1.0, -0.14)],
-    hp=0.16, hp_a=0.03, hyaw=0.12, hroll=0.075, lean=0.14, chest=1.15, head_down=0.12,
-    arm_f=0.6, arm_b=-1.05, el_f=1.85, el_b=1.1, arm_out=0.16, curl=0.9, sway=0.012,
+    v=6.6, ts=0.223, D=0.8, xtd=0.15, frames=96,
+    knee=(0.5, 0.98, 0.2),
+    af=[(0.0, 0.06), (0.15, 0.0), (0.4, -0.06), (0.7, -0.4), (1.0, -0.95)],
+    swing=[(0.13, -0.3, 0.9, 0.45), (0.35, 0.2, 1.9, 0.2), (0.57, 0.86, 1.68, -0.08),
+           (0.7, 0.96, 1.28, -0.18), (0.86, 0.6, 1.02, -0.14)],
+    hp=0.18, hp_a=0.04, hyaw=0.14, hroll=0.09, lean=0.31, chest=1.2, head_down=0.12, flex=0.055, lag=0.05,
+    arm_f=0.72, arm_b=-1.15, el_f=2.0, el_b=0.95, arm_out=0.17, curl=0.65, sway=0.012,
 )
 SPRINT = dict(
-    v=9.0, ts=0.193, D=0.8, xtd=0.17, frames=96, thigh_harm=4, sig_swing=12.0,
-    knee=(0.48, 0.84, 0.45),
-    af=[(0.0, -0.15), (0.3, -0.08), (0.5, -0.22), (0.75, -0.5), (1.0, -0.84)],
+    v=9.0, ts=0.193, D=0.8, xtd=0.15, frames=96, thigh_harm=4, sig_swing=12.0,
+    knee=(0.5, 0.95, 0.2),
+    af=[(0.0, -0.15), (0.3, -0.08), (0.5, -0.22), (0.75, -0.54), (1.0, -0.97)],
     swing=[(0.13, -0.3, 0.98, 0.5), (0.37, 0.3, 2.25, 0.15), (0.56, 1.0, 1.95, -0.12),
-           (0.67, 1.12, 1.45, -0.2), (0.85, 0.82, 1.2, -0.15)],
-    hp=0.19, hp_a=0.03, hyaw=0.14, hroll=0.07, lean=0.2, chest=1.25, head_down=0.1,
-    arm_f=1.0, arm_b=-1.25, el_f=2.0, el_b=0.85, arm_out=0.15, curl=1.0, sway=0.01,
+           (0.67, 1.12, 1.45, -0.2), (0.85, 0.76, 1.22, -0.15)],
+    hp=0.2, hp_a=0.04, hyaw=0.155, hroll=0.085, lean=0.38, chest=1.25, head_down=0.1, flex=0.05, lag=0.045,
+    arm_f=1.0, arm_b=-1.25, el_f=2.05, el_b=0.75, arm_out=0.15, curl=0.8, sway=0.01,
 )
 # The desperate all-out run of the top tiers: a longer reach, higher knees, a harder pump, more lean.
 DASH = dict(
-    v=12.0, ts=0.165, D=0.8, xtd=0.17, frames=96,
-    knee=(0.46, 0.8, 0.45),
-    af=[(0.0, -0.2), (0.3, -0.11), (0.5, -0.26), (0.75, -0.55), (1.0, -0.86)],
+    v=12.0, ts=0.165, D=0.8, xtd=0.15, frames=96,
+    knee=(0.5, 0.92, 0.2),
+    af=[(0.0, -0.2), (0.3, -0.11), (0.5, -0.26), (0.75, -0.59), (1.0, -0.98)],
     swing=[(0.13, -0.28, 1.0, 0.5), (0.38, 0.38, 2.35, 0.15), (0.56, 1.12, 2.05, -0.12),
-           (0.66, 1.25, 1.55, -0.22), (0.85, 0.9, 1.25, -0.15)],
-    hp=0.21, hp_a=0.03, hyaw=0.16, hroll=0.065, lean=0.27, chest=1.3, head_down=0.13,
-    arm_f=1.15, arm_b=-1.35, el_f=2.05, el_b=0.75, arm_out=0.15, curl=1.1, sway=0.009,
+           (0.66, 1.25, 1.55, -0.22), (0.85, 0.84, 1.28, -0.15)],
+    hp=0.22, hp_a=0.04, hyaw=0.17, hroll=0.075, lean=0.46, chest=1.3, head_down=0.13, flex=0.045, lag=0.04,
+    arm_f=1.15, arm_b=-1.35, el_f=2.1, el_b=0.68, arm_out=0.15, curl=0.95, sway=0.009,
 )
 
 
@@ -473,24 +474,12 @@ def _cycle_time(G):
     return 1.0 / min(2.8, max(1.2, cad))
 
 
-_VCACHE = {}
-
-
-def _stance_knee(G, u):
-    """The stance knee through the contact (u = 0 strike … 1 toe-off): a smooth spring — it gives through the
-    first half to its deepest at MID_U and straightens to the push-off. The hips' height follows from it."""
-    ktd, kmid, kto = G["knee"]
-    keys = [(0.0, ktd), (0.2, ktd + 0.55 * (kmid - ktd)), (MID_U, kmid), (0.72, kto + 0.55 * (kmid - kto)), (1.0, kto)]
-    return _pw(keys, u)
-
-
 def _vertical(G, loc):
     """Hip-joint height at step phase loc ∈ [0, 0.5): a bounce. Flight is ballistic from toe-off to the
-    strike. Through the stance the hips sit at the height that bends the planted leg's knee to the stance
-    spring's curve (_stance_knee): solved from the knee, so the give spreads over the first half of the
-    contact. (Following a dip in height, most of the knee's give fell in the first fifth of the contact —
-    the foot sweeping in under the hips — a ~27°/frame knee step at every strike, a pop in any move that
-    joins the stride there.)"""
+    strike. The stance is a spring between the two: it takes over the fall at the flight's own speed, sinks
+    to the height of the deepest knee and drives up to the speed the next flight leaves at, so the whole
+    curve is smooth and the weight reads. (Solved from a knee curve instead, the hips fell 4-5 cm in the
+    first third of the contact, rose, and sank again behind the push-off: a stab and a bump each step.)"""
     htd, hmid, hto = _heights(G)
     T = _cycle_time(G)
     ts = G["ts"]
@@ -501,11 +490,15 @@ def _vertical(G, loc):
     if loc >= ts:
         tau = (loc - ts) * T
         return hto + vto * tau - g * tau * tau / 2
+    ds, vtd = ts * T, vto - g * tf
+
+    def spring(u):
+        return ((2 * u ** 3 - 3 * u * u + 1) * htd + (u ** 3 - 2 * u * u + u) * ds * vtd
+                + (3 * u * u - 2 * u ** 3) * hto + (u ** 3 - u * u) * ds * vto)
+
     u = loc / ts
-    ck = (G["D"], G["xtd"], G["knee"], tuple(G["af"]), round(u, 5))
-    if ck not in _VCACHE:
-        _VCACHE[ck] = _height_for(G, u, _stance_knee(G, u))
-    return _VCACHE[ck]
+    give = min(0.0, hmid - spring(MID_U)) / (MID_U * (1 - MID_U)) ** 2
+    return spring(u) + give * (u * (1 - u)) ** 2
 
 
 def _pelvis(ph, G):
@@ -580,7 +573,9 @@ def _swing_leg(s, ph, t, G):
     m1[2] *= 0.5  # the ankle comes into the strike already turning, at half the stance's rate (at none, it turned all at once on the stone)
     m0[2] *= 0.3  # the push-off's plantarflexion eases off as the foot leaves the stone (in full it flicked on ~38° in a frame)
     m1[1] *= 0.3
-    pts = [(0.0, list(a0), m0)] + [(k[0], list(k[1:]), None) for k in G["swing"]] + [(1.0, list(a1), m1)]
+    # (A right-footed man: the right knee drives ~4 % higher, the left a little less. The strikes are the same.)
+    side = 1.035 if s == "R" else 0.965
+    pts = [(0.0, list(a0), m0)] + [(k[0], [k[1] * side, k[2] * (0.5 + 0.5 * side), k[3]], None) for k in G["swing"]] + [(1.0, list(a1), m1)]
     u = (t - ts) / sw
     at, knee, ankle = _hermite(pts, u)
     if u > STRIKE_U0:
@@ -636,25 +631,34 @@ def _leg_state(s, ph, G):
 
 
 def _arm_pose(P, m, t, G, k):
-    """Arm m pumping in counter-phase with the opposite leg, whose own phase is t."""
+    """Arm m pumping in counter-phase with the opposite leg, whose own phase is t. (Anim round 9: worked from
+    the shoulder down, each joint after the one before it: the girdle carries the shoulder forward and back,
+    the upper arm follows, the elbow opens late in the drive back and closes late coming through, and the hand
+    trails the forearm, loose. In step with one another they moved as one bent stick.)"""
     tw = 2 * math.pi
     # Forward peak with the opposite thigh's (its knee drive, at the other foot's toe-off); the drive back
     # is a little quicker than the swing through (a 2nd harmonic skews it).
-    peak = G["ts"] + 0.5
-    a = math.cos(tw * (t - peak)) + 0.12 * math.sin(2 * tw * (t - peak))
-    a = max(-1.0, min(1.0, a / 1.03))
+    # (Not a mirror: the left arm swings a little less and later, its elbow kept more closed.)
+    left = m == "L"
+    peak = G["ts"] + 0.5 + (0.012 if left else 0.0)
+
+    def swing(d):
+        a_ = math.cos(tw * (t - peak - d)) + 0.12 * math.sin(2 * tw * (t - peak - d))
+        return max(-1.0, min(1.0, a_ / 1.03))
+    a = swing(0.0)
     mid = 0.5 * (G["arm_f"] + G["arm_b"])
-    amp = 0.5 * (G["arm_f"] - G["arm_b"])
-    asym = 1.0 if m == "R" else 0.95  # the right arm pumps a touch bigger: not a mirror
-    fwd = mid + amp * a * asym
-    # The elbow closes coming forward and opens as the arm drives back past the hip (lagging the swing).
-    e = math.cos(tw * (t - peak - 0.04))
-    elbow = 0.5 * (G["el_f"] + G["el_b"]) + 0.5 * (G["el_f"] - G["el_b"]) * e
+    amp = 0.5 * (G["arm_f"] - G["arm_b"]) * (0.92 if left else 1.0)
+    fwd = mid + amp * a
+    e = math.cos(tw * (t - peak - 0.07)) + 0.18 * math.cos(2 * tw * (t - peak - 0.07))
+    e = max(-1.0, min(1.0, e / 1.02))
+    elbow = 0.5 * (G["el_f"] + G["el_b"]) + 0.5 * (G["el_f"] - G["el_b"]) * e + (0.1 if left else 0.0)
     # In front the hand comes toward the midline (not across it); behind, the elbow flares out a little.
-    out = G["arm_out"] + 0.15 * max(0.0, -a) - 0.04 * max(0.0, a) + (0.0 if m == "R" else 0.015)
-    flop = math.sin(tw * (t - peak - 0.1))
-    arm(P, m, fwd=fwd, elbow=elbow, out=out, wrist=0.06 + 0.1 * flop * k, twist=0.12 * a * k,
-        curl=G["curl"] + 0.08 * e * k, prot=0.16 * a * k, shrug=(0.02 + 0.05 * max(0.0, a)) * k)
+    out = G["arm_out"] + 0.17 * max(0.0, -a) - 0.05 * max(0.0, a) + (0.02 if left else 0.0)
+    # The hand trails: bent back as the forearm comes through, falling forward as it is driven down and back.
+    va = (swing(0.12 - 0.02) - swing(0.12 + 0.02)) / (0.04 * tw)
+    girdle = swing(-0.03)
+    arm(P, m, fwd=fwd, elbow=elbow, out=out, wrist=0.05 - 0.24 * va * k, twist=0.16 * a * k,
+        curl=G["curl"] + 0.12 * e * k, prot=0.22 * girdle * k, shrug=(0.03 + 0.06 * max(0.0, girdle)) * k)
 
 
 def _gait(ph, G, k=1.0):
@@ -678,13 +682,23 @@ def _gait(ph, G, k=1.0):
         P[f"foot.{s}"] = (-(ankle - A0), 0, 0)
         P[f"toe.{s}"] = (toe, 0, 0)
         _arm_pose(P, mirror(s), t, G, k)
-    # Trunk: a steady lean with a little flex as each stance loads; the shoulders counter-rotate; the
-    # head keeps a level gaze through the bob, the tilt and the twist.
-    load = math.exp(-(((ph % 0.5) - MID_U * ts) / (0.5 * ts + 0.03)) ** 2)
-    lean = G["lean"] * (0.4 + 0.6 * k) + 0.02 * k * load
-    look = hp + lean - G["head_down"] - 0.02 * k * load
-    torso(P, lean=lean, look=look, yaw=-G["chest"] * hy, roll=-roll * 0.7, hp=hp, hyaw=hy, hroll=roll,
-          head_yaw=0.0, head_roll=-roll * 0.15)
+    # Trunk (anim round 9): the pelvis leads and the shoulders answer it a moment later, turning against it and
+    # tilting the other way; the spine gives as each stance loads, after the knee has, and lifts in the push;
+    # the head rides on top, level, but on a neck: it dips and turns with the chest a little, later still.
+    # (All on the pelvis's own instant the back moved as a board, and the head as if on a rail.)
+    lag = G["lag"]
+
+    def loaded(d):
+        x = ((ph - d) % 0.5) - MID_U * ts
+        return math.exp(-(x / (0.5 * ts + 0.04)) ** 2)
+    flex = G["flex"] * k * (loaded(0.045) - 0.4)
+    lean = G["lean"] * (0.4 + 0.6 * k) + flex
+    chest_yaw = -G["chest"] * _pelvis(ph - lag, G)[0] + 0.02 * k
+    late = -G["chest"] * _pelvis(ph - 2.2 * lag, G)[0]
+    tilt = -0.95 * _pelvis(ph - lag, G)[1] - 0.012 * k
+    look = hp + lean - G["head_down"] - 0.15 * G["flex"] * k * (loaded(0.06) - 0.4)
+    torso(P, lean=lean, look=look, yaw=chest_yaw, roll=tilt, hp=hp, hyaw=hy, hroll=roll,
+          head_yaw=0.12 * late, head_roll=0.14 * tilt + 0.012 * k)
     # The body sways a little over each stance foot.
     x = G["sway"] * math.cos(tw * (ph - ts * 0.5))
     return P, x, H - HIP_Z
@@ -955,12 +969,116 @@ def ready_pose(br=0.0):
 
 def standing(P, wide=0.06, bend=0.05):
     # Feet flat whatever the pelvis does: a pelvis pitched forward (torso hp, set before this) takes the
-    # thighs with it, so the hips flex by as much again to keep the knees over the feet.
-    # (And the ankles take the shins' tilt that brings: at ankle = bend a pelvis pitched forward stood him
-    # on his toes, the heels ~14 cm up in the hands-on-knees crouch.)
+    # thighs with it, so the hips flex by as much again to keep the knees over the feet, and the ankles take
+    # exactly the shins' tilt. (Anim round 9: the ankles followed the pelvis too, and a crouch with the hands
+    # on the knees stood on its heels, the toes 12° up off the stone.)
     hp = -P.get("hips", (0.0, 0.0, 0.0))[0]
-    leg(P, "L", hip=0.04 + bend + hp, knee=0.06 + bend * 2, ankle=bend - 2.1 * hp - 0.1, out=wide)
-    leg(P, "R", hip=-0.02 + bend + hp, knee=0.03 + bend * 2, ankle=bend - 2.1 * hp - 0.1, out=wide + 0.02)
+    leg(P, "L", hip=0.04 + bend + hp, knee=0.06 + bend * 2, ankle=-0.02 - bend, out=wide)
+    leg(P, "R", hip=-0.02 + bend + hp, knee=0.03 + bend * 2, ankle=-0.05 - bend, out=wide + 0.02)
+
+
+START_ACC, START_V = 8.4, 6.5  # game.ts: the launch (6 m/s² × 1.4 in the run's first second) to speedOf at 1x
+
+
+def start_disp(fr):
+    """How far the game has carried him (m) by frame fr of the start clip (clip time (fr - 1) / 30)."""
+    t = (fr - 1) / FPS
+    t1 = START_V / START_ACC
+    return 0.5 * START_ACC * t * t if t < t1 else 0.5 * START_ACC * t1 * t1 + START_V * (t - t1)
+
+
+def start_frames(keys):
+    """Every frame between sparse keys (frame, pose, lift): each angle and the root height on a monotone
+    cubic (PCHIP: no overshoot at a held extreme), as [pose, root z, lateral x]."""
+    out = {}
+    names = set().union(*(set(P) for _, P, _ in keys))
+    zs = [(fr, solve_root(P) + lift) for fr, P, lift in keys]
+    for fr in range(keys[0][0], keys[-1][0] + 1):
+        P = {}
+        for nm in names:
+            P[nm] = tuple(_pw([(k, Q.get(nm, (0.0, 0.0, 0.0))[i]) for k, Q, _ in keys], fr) for i in range(3))
+        out[fr] = [P, _pw(zs, fr), 0.0]
+    return out
+
+
+def _leg_sag(P, s):
+    """Leg s of pose P in the sagittal plane: (hip joint fwd, up offsets, pelvis pitch, ankle rel. the hip
+    joint (fwd, up), foot pitch (toes up +))."""
+    hp = -P["hips"][0]
+    hx, hz = _hip_of(s, P["hips"][1], P["hips"][2])
+    at = THIGH0 - P[f"thigh.{s}"][0] - hp
+    as_ = at - P[f"shin.{s}"][0] - K0
+    af = as_ + P[f"foot.{s}"][0] - A0
+    return hx, hz, hp, LT * math.sin(at) + LS * math.sin(as_), -LT * math.cos(at) - LS * math.cos(as_), af
+
+
+def plant_legs(frames, plants, disp, out_n=2):
+    """Hold each listed stance (side, first frame, last frame) on the floor: the ball of the foot stays where
+    it is on the first frame (set on the stone) while the root travels disp(frame) metres forward, the leg
+    solved by sagittal two-bone IK under the hips as keyed, the foot pitched as keyed but never toes-up
+    (the heel would go through the stone). The leg eases back to its keyed motion over out_n frames after
+    the last (its toe-off). frames: {frame: [pose, root z, x]}, edited in place."""
+    for s, f0, f1 in plants:
+        P0, z0, _ = frames[f0]
+        hx, hz, hp, ax, az, af = _leg_sag(P0, s)
+        ox, oz = _rot(*BALL_J, min(af, 0.0))
+        bx = disp(f0) + hx + ax + ox  # the ball, forward along the floor from where the clip began
+        solved = {}
+        for fr in range(f0, f1 + 1):
+            P, z, _ = frames[fr]
+            hx, hz, hp, ax, az, af = _leg_sag(P, s)
+            af = min(af, 0.0)
+            ox, oz = _rot(*BALL_J, af)
+            H = HIP_Z + z + hz
+            at, knee = _ik(bx - disp(fr) - hx - ox, BALL_JH - H - oz)
+            solved[fr] = {f"thigh.{s}": (-(at + hp - THIGH0),) + tuple(P[f"thigh.{s}"][1:]),
+                          f"shin.{s}": (knee - K0,) + tuple(P[f"shin.{s}"][1:]),
+                          f"foot.{s}": (-((at - knee) - af - A0),) + tuple(P[f"foot.{s}"][1:])}
+        for fr, Q in solved.items():
+            frames[fr][0].update(Q)
+        for i in range(1, out_n + 1):
+            fr = f1 + i
+            if fr not in frames:
+                break
+            w = ease(i / (out_n + 1.0))
+            P = frames[fr][0]
+            for nm, v in solved[f1].items():
+                P[nm] = lerp_pose({nm: v}, {nm: P[nm]}, w)[nm]
+
+
+def put_ball(P, s, z, bx, bz, af):
+    """Leg s solved so that its ball is bx ahead of the root's hips and bz over the floor, the foot pitched af."""
+    hx, hz, hp, _, _, _ = _leg_sag(P, s)
+    ox, oz = _rot(*BALL_J, af)
+    at, knee = _ik(bx - hx - ox, bz - (HIP_Z + z + hz) - oz)
+    P[f"thigh.{s}"] = (-(at + hp - THIGH0),) + tuple(P[f"thigh.{s}"][1:])
+    P[f"shin.{s}"] = (knee - K0,) + tuple(P[f"shin.{s}"][1:])
+    P[f"foot.{s}"] = (-((at - knee) - af - A0),) + tuple(P[f"foot.{s}"][1:])
+
+
+def ball_of(P, s, z):
+    """Leg s's ball: (ahead of the root's hips, over the floor) and the foot's pitch, from the pose."""
+    hx, hz, _, ax, az, af = _leg_sag(P, s)
+    ox, oz = _rot(*BALL_J, af)
+    return hx + ax + ox, HIP_Z + z + hz + az + oz, af
+
+
+def clear_feet(frames, over={}):
+    """No ball under the stone on any frame, and over it by `over`[(side, frame)] metres where a swinging foot
+    comes down to its strike (or it skims the floor on the way): the leg is folded that much by sagittal IK,
+    the foot where it was along the floor and pitched as it was."""
+    for fr in sorted(frames):
+        P, z, _ = frames[fr]
+        for s in "LR":
+            hx, hz, hp, ax, az, af = _leg_sag(P, s)
+            H = HIP_Z + z + hz
+            lack = BALL_JH + over.get((s, fr), 0.0) - (H + az + _rot(*BALL_J, af)[1])
+            if lack <= 0.001:
+                continue
+            at, knee = _ik(ax, az + lack)
+            P[f"thigh.{s}"] = (-(at + hp - THIGH0),) + tuple(P[f"thigh.{s}"][1:])
+            P[f"shin.{s}"] = (knee - K0,) + tuple(P[f"shin.{s}"][1:])
+            P[f"foot.{s}"] = (-((at - knee) - af - A0),) + tuple(P[f"foot.{s}"][1:])
 
 
 def build(rig):
@@ -1072,56 +1190,62 @@ def build(rig):
     # driving through, then three accelerating steps — short and low, rising to the run by the fourth
     # plant (a left strike, where the run cycle begins).
     new_action("start")
-    key(1, ready_pose())
+    SK = [(1, ready_pose(), 0.0)]
     # Set: the weight rocks back a touch onto the rear foot, the arms cock.
     P = ready_pose()
     torso(P, lean=0.55, look=0.6, hp=0.16, yaw=0.08, hyaw=0.05)
     leg(P, "L", hip=0.9, knee=1.6, ankle=-0.4)
     leg(P, "R", hip=-0.05, knee=1.0, ankle=0.3, toe=0.55)
     arm(P, "R", fwd=0.7, elbow=1.4, out=0.14, curl=0.9)
-    arm(P, "L", fwd=-0.85, elbow=1.0, out=0.2, curl=0.9)
-    key(3, P, lift=-0.02)
+    arm(P, "L", fwd=-0.8, elbow=1.0, out=0.2, curl=0.9)
+    SK.append((3, P, -0.02))
     P = ready_pose()
     torso(P, lean=0.7, look=0.66, hp=0.24, yaw=0.12, hyaw=0.06)
     leg(P, "L", hip=1.15, knee=1.85, ankle=-0.5)
     leg(P, "R", hip=0.0, knee=1.2, ankle=0.4, toe=0.65)
     arm(P, "R", fwd=1.15, elbow=1.5, out=0.14, curl=0.9)
-    arm(P, "L", fwd=-1.0, elbow=1.0, out=0.2, curl=0.9)
-    key(5, P, lift=-0.035)
+    arm(P, "L", fwd=-0.85, elbow=1.05, out=0.2, curl=0.9)
+    SK.append((5, P, -0.035))
     P = {}
     torso(P, lean=0.85, look=0.78, hp=0.24, hyaw=-0.2, yaw=0.18)
     leg(P, "L", hip=-0.32, knee=0.06, ankle=0.95, toe=0.85)
     leg(P, "R", hip=1.35, knee=2.1, ankle=0.25)
-    arm(P, "L", fwd=1.65, elbow=1.25, curl=1.0, prot=0.18, out=0.06, shrug=0.1)
-    arm(P, "R", fwd=-1.3, elbow=0.8, out=0.24, curl=1.0)
-    key(9, P, lift=0.04)
+    arm(P, "L", fwd=1.15, elbow=1.75, curl=1.0, prot=0.15, out=0.04, shrug=0.05)
+    # (Not further back: bent 60° forward as he drives out, an arm thrown back past ~50° came up beside the
+    # head, the hand open, like a wave.)
+    arm(P, "R", fwd=-0.8, elbow=1.3, out=0.16, curl=1.0)
+    SK.append((9, P, 0.04))
     P = {}
     torso(P, lean=0.7, look=0.64, hp=0.2, hyaw=-0.06)
     leg(P, "R", hip=0.42, knee=0.55, ankle=-0.05)
     leg(P, "L", hip=-0.42, knee=1.1, ankle=0.55)
     arm(P, "L", fwd=1.15, elbow=1.5, out=0.1, curl=1.0, prot=0.12)
     arm(P, "R", fwd=-0.95, elbow=1.05, out=0.22, curl=1.0)
-    key(12, P)
+    SK.append((12, P, 0.0))
     P = {}
     torso(P, lean=0.62, look=0.6, hp=0.18, hyaw=0.14, yaw=-0.12)
     leg(P, "R", hip=-0.42, knee=0.3, ankle=0.72, toe=0.6)
-    leg(P, "L", hip=1.1, knee=1.95, ankle=0.22)
+    leg(P, "L", hip=1.12, knee=1.5, ankle=0.15)
     arm(P, "R", fwd=1.3, elbow=1.35, curl=0.85, prot=0.12, out=0.07)
     arm(P, "L", fwd=-1.0, elbow=0.95, out=0.2, curl=0.85)
-    key(16, P, lift=0.025)
+    SK.append((16, P, 0.025))
     P = {}
     torso(P, lean=0.55, look=0.55, hp=0.16, hyaw=0.05)
     leg(P, "L", hip=0.4, knee=0.45, ankle=-0.05)
     leg(P, "R", hip=-0.4, knee=1.2, ankle=0.55)
     arm(P, "R", fwd=1.05, elbow=1.5, out=0.1, curl=1.0, prot=0.1)
     arm(P, "L", fwd=-0.85, elbow=1.05, out=0.22, curl=1.0)
-    key(19, P)
+    for nm, v in loco(0.0, RUN, 0.85)[0].items():
+        if nm.split(".")[0] in ("thigh", "shin", "foot", "toe"):
+            P[nm] = v
+    SK.append((19, P, 0.0))
     P19, z19 = P, solve_root(P)
     # Into the run: keyed every frame on the gait itself (phase 0 = this left strike at frame 19, the next a
     # stride cycle later at the game's pace by then, ~6 m/s: START_CYC frames), the stride lengthening.
     # Keyed every 3-4 frames, the in-betweens dropped the swinging foot to the floor early and it touched down still travelling (the "planted" foot slid ~9 cm/frame in game). The
     # legs take the gait over 2 frames, the trunk and arms over 6 (cut in at once, the arms swung 70°+ in
     # a frame).
+    SF = start_frames(SK)
     for fr in range(20, 20 + START_CYC):
         ph = (fr - 19) / START_CYC
         k = 0.85 + 0.15 * min(1.0, (fr - 19) / 10)
@@ -1133,7 +1257,17 @@ def build(rig):
         for nm in set(G) | set(P19):
             w = wl if nm.split(".")[0] in ("thigh", "shin", "foot", "toe") else wb
             P[nm] = lerp_pose({nm: P19.get(nm, (0.0, 0.0, 0.0))}, {nm: G.get(nm, (0.0, 0.0, 0.0))}, w)[nm]
-        key(fr, P, z=z19 + (z - z19) * wl, x=x * wl)
+        SF[fr] = [P, z19 + (z - z19) * wl, x * wl]
+    # (Anim round 9) The feet that bear him are held on the stone. Played unpinned (runner.ts UNPINNED: the
+    # launch outruns a pin), the keyed steps slid against the floor the game launches under him (8.4 m/s²
+    # from rest to 6.5 m/s): the pushing ball 6-18 cm a frame and 8 cm into the stone, the first right
+    # strike 3-15 cm, the left 20-23 cm a frame. Each stance is solved on the floor (plant_legs) against
+    # that launch, the ball held where it struck (the push foot's heel rising off it as keyed).
+    plant_legs(SF, (("L", 1, 8), ("R", 1, 4), ("R", 12, 15), ("L", 19, 23), ("R", 28, 32)), start_disp)
+    clear_feet(SF, {("L", 17): 0.07, ("L", 18): 0.025, ("R", 10): 0.12, ("R", 11): 0.05})
+    for fr in sorted(SF):
+        P, z, x = SF[fr]
+        key(fr, P, z=z, x=x)
 
     # ---------------------------------------------------------- chasm: skid, teeter and windmill at the edge, sit back hard
     new_action("fall_chasm")
@@ -1227,8 +1361,10 @@ def build(rig):
     # Brake: the front foot plants hard, the hips drop, the arms start up.
     P = {}
     torso(P, lean=-0.12, look=0.2, hp=-0.03)
-    leg(P, "L", hip=0.7, knee=0.3, ankle=-0.3)
-    leg(P, "R", hip=0.0, knee=1.0, ankle=0.3)
+    # (Anim round 9: deep over the braking leg, and bent through the recoil: on knees of 20-35° he stopped
+    # dead like a post, the legs straight together, and stood there through the slow motion.)
+    leg(P, "L", hip=1.0, knee=0.8, ankle=-0.25, out=0.11)
+    leg(P, "R", hip=0.2, knee=1.45, ankle=0.35, toe=0.3, out=0.13)
     arm(P, "L", fwd=0.9, elbow=1.3, out=0.3, curl=0.4)
     arm(P, "R", fwd=0.85, elbow=1.35, out=0.3, curl=0.4)
     key(4, P, lift=-0.035)
@@ -1237,37 +1373,37 @@ def build(rig):
     shield = dict(fwd=1.3, elbow=2.15, out=0.46, twist=-0.35, wrist=0.2, curl=0.85, shrug=0.25)
     P = {}
     torso(P, lean=-0.06, look=-0.28, hp=-0.04, head_yaw=0.38, head_roll=0.08)
-    leg(P, "L", hip=0.5, knee=0.35, ankle=-0.1)
-    leg(P, "R", hip=-0.15, knee=0.7, ankle=0.4, toe=0.2)
+    leg(P, "L", hip=0.95, knee=1.05, ankle=-0.2, out=0.12)
+    leg(P, "R", hip=0.05, knee=1.3, ankle=0.4, toe=0.3, out=0.15)
     arm(P, "L", **shield)
     arm(P, "R", **shield)
     key(7, P, y=0.04)
     # The slam: thrown back, still shielding.
     P = {}
-    torso(P, lean=-0.36, look=0.05, hp=-0.1, head_yaw=0.3, head_roll=-0.04)
-    leg(P, "L", hip=0.28, knee=0.28, ankle=0.05)
-    leg(P, "R", hip=-0.35, knee=0.42, ankle=0.35, toe=0.2)
+    torso(P, lean=-0.42, look=0.1, hp=-0.12, roll=0.06, head_yaw=0.3, head_roll=-0.04)
+    leg(P, "L", hip=0.7, knee=0.75, ankle=-0.05, out=0.13)
+    leg(P, "R", hip=-0.3, knee=0.95, ankle=0.4, toe=0.3, out=0.17)
     arm(P, "L", **dict(shield, fwd=1.15, elbow=1.95))
     arm(P, "R", **dict(shield, fwd=1.1, elbow=2.0))
     key(10, P, y=-0.02)
     # Stagger back: right foot, then left, arms coming down and out for balance.
     P = {}
     torso(P, lean=-0.24, look=0.0, hp=-0.08, roll=0.1, head_yaw=0.15)
-    leg(P, "R", hip=-0.42, knee=0.5, ankle=0.3)
-    leg(P, "L", hip=0.32, knee=0.45, ankle=0.0)
+    leg(P, "R", hip=-0.45, knee=0.85, ankle=0.3, toe=0.2, out=0.17)
+    leg(P, "L", hip=0.6, knee=0.95, ankle=-0.05, out=0.13)
     arm(P, "L", fwd=0.85, elbow=1.6, out=0.48, curl=0.5)
     arm(P, "R", fwd=0.8, elbow=1.65, out=0.5, curl=0.5)
     key(15, P, y=-0.18)
     P = {}
     torso(P, lean=-0.1, look=-0.05, hp=-0.05, roll=-0.08)
-    leg(P, "L", hip=-0.32, knee=0.6, ankle=0.35)
-    leg(P, "R", hip=0.34, knee=0.55, ankle=0.0)
-    arm(P, "L", fwd=0.45, elbow=1.0, out=0.55, curl=0.4)
-    arm(P, "R", fwd=0.4, elbow=0.95, out=0.58, curl=0.4)
+    leg(P, "L", hip=-0.3, knee=0.95, ankle=0.35, toe=0.2, out=0.13)
+    leg(P, "R", hip=0.5, knee=0.9, ankle=0.0, out=0.15)
+    arm(P, "L", fwd=0.7, elbow=1.0, out=0.45, curl=0.4)
+    arm(P, "R", fwd=0.15, elbow=0.75, out=0.75, curl=0.4)
     key(21, P, y=-0.32)
     P = {}
     torso(P, lean=0.06, look=-0.05)
-    standing(P, wide=0.1, bend=0.2)
+    standing(P, wide=0.12, bend=0.26)
     arm(P, "L", fwd=0.25, elbow=0.6, out=0.3, curl=0.4)
     arm(P, "R", fwd=0.22, elbow=0.6, out=0.32, curl=0.4)
     key(27, P, y=-0.38)
@@ -1503,6 +1639,15 @@ def build(rig):
         # (Not the vault: its support arm is baked to the stone.)
         if act.name == "start" or act.name.startswith(("fall_", "win", "jump_", "leap_", "slide", "turn_cut", "stumble_")):
             follow_through(act)
+    # (Anim round 9) The falls that stay on the floor and the escapes: nothing through the stone between keys.
+    for nm in ("fall_trip", "fall_rock", "fall_rock_b", "fall_gate", "fall_gate_b", "fall_pillar", "fall_pillar_b", "fall_start",
+               "fall_side_hit", "win", "win_cheer", "win_pump", "win_cheer_big", "win_salute", "win_leap", "win_slide"):
+        if nm in bpy.data.actions:
+            if nm in HANDS:
+                hands_up(bpy.data.actions[nm], *HANDS[nm])
+            got = ground_guard(bpy.data.actions[nm], snap=SNAP.get(nm, ()))
+            if got:
+                print(f"  ground_guard {nm}: lifted up to {got * 100:.1f} cm", flush=True)
     rig.animation_data.action = bpy.data.actions["run"]
 
 
@@ -1656,6 +1801,154 @@ def follow_through(act, hz=2.4, zeta=0.42, lim=0.3):
         c.update()
 
 
+def _skin():
+    """The body mesh the rig deforms (None for a rig without one)."""
+    for o in bpy.data.objects:
+        if o.type == "MESH" and any(m.type == "ARMATURE" and m.object == RIG for m in o.modifiers):
+            return o
+    return None
+
+
+def _mesh_low(mesh, mask):
+    """The lowest point (z) of the deformed body mesh at the current frame."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = mesh.evaluated_get(dg)
+    m = ev.to_mesh()
+    co = np.empty(len(m.vertices) * 3)
+    m.vertices.foreach_get("co", co)
+    ev.to_mesh_clear()
+    z = co.reshape(-1, 3) @ np.array(mesh.matrix_world)[2, :3] + mesh.matrix_world[2][3]
+    return float(z[mask].min())
+
+
+# Clips where something is on the floor on every frame of these spans (ground_guard's snap), and where he lies or
+# sits and an arm that goes through the stone is itself lifted out of it (hands_up).
+SNAP = {"fall_trip": ((28, 240),), "fall_rock_b": ((17, 40),), "fall_gate": ((42, 66),), "fall_gate_b": ((30, 58),), "fall_pillar_b": ((22, 38),), "fall_start": ((12, 40),)}
+HANDS = {"fall_trip": (17, 240), "fall_rock": (22, 238), "fall_rock_b": (22, 240), "fall_pillar": (28, 240), "fall_start": (26, 238)}
+
+
+def hands_up(act, f0, f1, tol=0.004):
+    """An arm of a man lying down never goes through the stone: on each frame the upper arm turns the least that
+    brings the lowest of its forearm, hand and fingers back onto it (three Newton steps on the deformed mesh),
+    the turn eased over the frames round it. (The clips lay him by the legs and the trunk and move the arms
+    freely; the trip's palms went 8-13 cm down, and lifting the body off the floor for them bobbed it.)"""
+    rig, sc, mesh = RIG, bpy.context.scene, _skin()
+    if mesh is None:
+        return
+    rig.animation_data.action = act
+    f1 = min(f1, int(round(act.frame_range[1])))
+    nm = {g.index: g.name for g in mesh.vertex_groups}
+    dom = [nm[max(v.groups, key=lambda g: g.weight).group] if v.groups else "" for v in mesh.data.vertices]
+    for s in "LR":
+        mask = np.array([d in (f"forearm.{s}", f"hand.{s}", f"fingers.{s}") for d in dom])
+        pb = rig.pose.bones[f"upper_arm.{s}"]
+        fix = {}
+        for f in range(f0, f1 + 1):
+            sc.frame_set(f)
+            e0 = Vector(pb.rotation_euler)
+            e = e0.copy()
+            z = _mesh_low(mesh, mask)
+            if z >= -tol:
+                continue
+            for _ in range(3):
+                g = Vector((0.0, 0.0, 0.0))
+                for k in range(3):
+                    q = e.copy()
+                    q[k] += 0.05
+                    pb.rotation_euler = Euler(q)
+                    bpy.context.view_layer.update()
+                    g[k] = (_mesh_low(mesh, mask) - z) / 0.05
+                if g.length < 0.05:
+                    break
+                step = g * ((0.002 - z) / g.length_squared)
+                e += step * min(1.0, 0.5 / max(1e-6, step.length))
+                pb.rotation_euler = Euler(e)
+                bpy.context.view_layer.update()
+                z = _mesh_low(mesh, mask)
+                if z > -tol:
+                    break
+            fix[f] = e - e0
+        if not fix:
+            continue
+        frames = list(range(int(round(act.frame_range[0])), int(round(act.frame_range[1])) + 1))
+        env = {}
+        for f in frames:
+            v, wt = Vector((0.0, 0.0, 0.0)), 0.0
+            for d in range(-5, 6):
+                u = 0.5 * (1.0 + math.cos(math.pi * d / 6.0))
+                if f + d in fix and u * fix[f + d].length > wt:
+                    v, wt = fix[f + d] * u, u * fix[f + d].length
+            env[f] = v
+        for fc in act.fcurves:
+            if fc.data_path != f'pose.bones["upper_arm.{s}"].rotation_euler':
+                continue
+            vals = [fc.evaluate(f) + env[f][fc.array_index] for f in frames]
+            fc.keyframe_points.clear()
+            for t, x in zip(frames, vals):
+                kp = fc.keyframe_points.insert(t, x, options={"FAST"})
+                kp.interpolation = "LINEAR"
+            fc.update()
+
+
+def ground_guard(act, upto=None, tol=0.01, snap=()):
+    """(Anim round 9) Nothing through the floor between the keys. The one-shots key the body on the floor
+    (floor_z, bone radii) every 2-4 frames, and the in-betweens, then the hips' smoothing (ease_hips) and the
+    overlap on the arms (follow_through), took a hand or a foot through the stone: the trip's palms 16-19 cm
+    into it as the elbows gave, a pushing toe 10-14 cm (fall_start, fall_rock, fall_pillar, fall_gate_b), the
+    slowing steps of the escapes 2-3 cm. Per frame, the lowest point of the deformed body mesh is held at most
+    `tol` under the floor (a boot sole's give) by lifting the hips by what it lacks; the lift is a smooth
+    envelope (each frame at least what it needs, eased over the frames round it), so it builds and lets go
+    without a jolt, and a body that only touches the floor is not lifted at all."""
+    rig = RIG
+    sc = bpy.context.scene
+    mesh = _skin()
+    if mesh is None:
+        return 0.0
+    mask = np.array([len(v.groups) > 0 for v in mesh.data.vertices])
+    rig.animation_data.action = act
+    f0, f1 = (int(round(x)) for x in act.frame_range)
+    f1 = f1 if upto is None else min(f1, upto)
+    frames = list(range(f0, f1 + 1))
+    low = []
+    for f in frames:
+        sc.frame_set(f)
+        low.append(_mesh_low(mesh, mask))
+    need = [max(0.0, -z - tol) for z in low]
+    if max(need) < 0.002 and not snap:
+        return 0.0
+    # The lift: under each frame's need a raised-cosine bump, wider for a deeper one (3 to 7 frames each side:
+    # about 5 cm/frame² at the worst), and the highest of them on every frame. (Blurred over and over until it
+    # covered the need, it stayed up a dozen frames either side, and floated the body it was there to lay down.)
+    lift = [0.0] * len(need)
+    for i, n in enumerate(need):
+        if n <= 0.0:
+            continue
+        r = min(7.0, 3.0 + n / 0.03)
+        for k in range(max(0, i - 7), min(len(need), i + 8)):
+            u = abs(k - i) / (r + 1.0)
+            if u < 1.0:
+                lift[k] = max(lift[k], n * 0.5 * (1.0 + math.cos(math.pi * u)))
+    # snap ((a, b), …): from a to b he has something on the floor on every frame (going down onto the knees or
+    # the seat): lowered as well as lifted to it, eased in over 4 frames each side. (Smoothed between the keys
+    # the knees went down through 8-12 cm of air, both feet off the stone.)
+    for a, b in snap:
+        for i, f in enumerate(frames):
+            w = ease(1.0 - max(0, a - f, f - b) / 4.0)
+            if w > 0.0:
+                lift[i] = lift[i] * (1.0 - w) + (-low[i] - 0.3 * tol) * w
+    fcs = {fc.array_index: fc for fc in act.fcurves if fc.data_path == 'pose.bones["hips"].location'}
+    d = [hips_loc(0.0, 0.0, 1.0)[k] for k in range(3)]
+    full = list(range(f0, int(round(act.frame_range[1])) + 1))
+    for k, fc in fcs.items():
+        vals = [fc.evaluate(t) + (lift[t - f0] * d[k] if t - f0 < len(lift) else 0.0) for t in full]
+        fc.keyframe_points.clear()
+        for t, x in zip(full, vals):
+            kp = fc.keyframe_points.insert(t, x, options={"FAST"})
+            kp.interpolation = "LINEAR"
+        fc.update()
+    return max(need)
+
+
 def run_in(fr=1):
     P0, x0 = loco(0.0, RUN)
     key(fr, P0, z=gait_root(0.0, RUN), x=x0)
@@ -1683,7 +1976,8 @@ AKIMBO = dict(fwd=-0.1, elbow=1.8, out=0.5, twist=-1.1, wrist=0.3, curl=0.5)  # 
 FISTS = dict(fwd=0.1, elbow=0.75, out=0.2, curl=0.95)  # loose fists by the hips (they swing with the turn's steps)
 
 
-DECEL = 30  # frames from the run to the braking plant (decel())
+DECEL = 30  # frames from the run to the braking root's stop (decel())
+SETTLE = 11  # frames from the braking plant to the stand over it
 
 
 def _stance_back(P0, P1):
@@ -1705,14 +1999,7 @@ def decel(f0=1):
     # 5.6 m/s × brake(t), t in s): the stride shortens (amplitude k = brake^1.5) and the turnover is set
     # so the stance foot slides back at exactly that speed (cadence × contact length / stance share), so
     # a planted foot stays planted under the braking root frame by frame. The last strike (the right
-    # foot, ~frame 26) is the braking plant; the pose eases onto it as the body stops over it.
-    P_end = {}
-    torso(P_end, lean=0.12, look=0.12, hp=0.04, head_yaw=0.55, yaw=0.12)
-    leg(P_end, "R", hip=0.4, knee=0.3, ankle=-0.18)
-    leg(P_end, "L", hip=0.0, knee=0.4, ankle=0.18, toe=0.2)
-    arm(P_end, "R", fwd=0.55, elbow=0.8, out=0.3, curl=0.4)
-    arm(P_end, "L", fwd=0.4, elbow=0.9, out=0.3, curl=0.4)
-    z_end = solve_root(P_end)
+    # foot, ~frame 28) is the braking plant: the settle over it is below.
     S = RUN["D"] / RUN["ts"]
     ph = 0.0
     f_plant = None
@@ -1727,10 +2014,7 @@ def decel(f0=1):
         nudge(P, "chest", dx=0.45 * back)
         nudge(P, "neck", dx=-0.3 * back)
         if f_plant is not None:
-            w = ease((i - f_plant) / (DECEL - f_plant))
-            P = lerp_pose(P, P_end, w)
-            z = z + (z_end - z) * w
-            x = x * (1 - w)
+            break
         key(f0 + i, P, z=z, x=x)
         bm = brake((i + 0.5) / FPS)
         dph = CLIP_PACE * bm / (S * (0.35 + 0.65 * max(0.05, bm ** 1.5))) / FPS
@@ -1746,8 +2030,55 @@ def decel(f0=1):
         ph += dph
         if f_plant is None and ph >= 1.5:
             f_plant = i + 1
-    key(f0 + DECEL, P_end)
-    return f0 + DECEL
+    # (Anim round 9) The braking plant and the settle. The right foot strikes and stays where it struck; the
+    # body, still carried by the braking root, goes on over it on the clip's own travel and comes to rest
+    # there, the knee giving, the chest nodding on forward and coming back; the left foot is lifted and set
+    # down beside. The stand he ends in is over that right foot, SETTLE frames later (STAGE carries the
+    # rest of the clip there). (Eased onto a stand as poses, the body popped up 10 cm off both feet as he
+    # stopped and the feet slid 6-12 cm a frame into it.)
+    def bdisp(fr):
+        t1 = (fr - 1) / FPS
+        return sum(CLIP_PACE * brake((n + 0.5) * t1 / 300) for n in range(300)) * t1 / 300
+    fp = f_plant
+    P0, x0 = loco(ph % 1.0, RUN, max(0.05, brake(fp / FPS) ** 1.5))
+    z0 = gait_root(ph % 1.0, RUN, max(0.05, brake(fp / FPS) ** 1.5))
+    E = {}
+    torso(E, lean=0.05, look=0.16, hp=0.02)
+    standing(E, wide=0.1, bend=0.07)
+    arm(E, "R", fwd=0.12, elbow=0.5, out=0.18, curl=0.6)
+    arm(E, "L", fwd=0.1, elbow=0.5, out=0.18, curl=0.6)
+    ze = solve_root(E)
+    rb, lb = ball_of(P0, "R", z0), ball_of(P0, "L", z0)
+    re_, le = ball_of(E, "R", ze), ball_of(E, "L", ze)
+    v0 = CLIP_PACE * brake(fp / FPS) / FPS  # (m a frame, as the foot strikes)
+    X = max(rb[0] - re_[0], v0 * SETTLE / 3.0)  # the hips' way from the strike to the stand over the foot
+    rx = rb[0]  # the right ball, ahead of where the hips are at the strike
+    lx = X + le[0]
+    side = x = 0.0
+    for n in range(SETTLE + 1):
+        u = n / float(SETTLE)
+        h = (u - 2 * u * u + u ** 3) * SETTLE * v0 + (3 * u * u - 2 * u ** 3) * X  # out at the brake's speed, to rest
+        w = ease(u)
+        P = lerp_pose(P0, E, w)
+        nod = math.sin(math.pi * min(1.0, u / 0.85)) ** 2
+        nudge(P, "spine", dx=-0.09 * nod)
+        nudge(P, "chest", dx=-0.08 * nod)
+        nudge(P, "neck", dx=0.1 * nod)
+        nudge(P, "head", dy=0.2 * nod)
+        z = z0 + (ze - z0) * w - 0.05 * math.sin(math.pi * min(1.0, u / 0.8)) ** 2
+        put_ball(P, "R", z, rx - h, BALL_JH, min(0.0, rb[2]) * (1 - ease(u / 0.3)))
+        lw = ease(n / (0.7 * SETTLE))
+        put_ball(P, "L", z, lb[0] + (lx - lb[0]) * lw - h,
+                 BALL_JH + (lb[1] - BALL_JH) * (1 - lw) + 0.05 * math.sin(math.pi * min(1.0, n / (0.7 * SETTLE))), lb[2] * (1 - lw))
+        fr = fp + 1 + n
+        # (The hips move over the planted foot sideways too: as the feet part into the stand it crept 8 cm out.)
+        bx = balls(P)["R"].x
+        side = x0 + bx if n == 0 else side
+        x = side - bx
+        key(f0 - 1 + fr, P, z=z, x=x, y=h - (bdisp(fr) - bdisp(fp + 1)))
+    STAGE["x"] = x
+    STAGE["y"] = X - (bdisp(DECEL + 40) - bdisp(fp + 1))
+    return f0 + fp + SETTLE
 
 
 CLIP_PACE = 5.6  # m/s: the run pace the escapes' slowing steps start from (game.ts CLIP_PACE)
@@ -1850,9 +2181,9 @@ def hold(f0, yaw, arms, n=8, step=14, y=0.0, wipe=True):
         br = 0.5 - 0.5 * math.cos(2 * math.pi * t / (1.1 + 0.5 * min(1.0, t / 3)))
         def bump(a, b, r=0.35):
             return ease((t - a) / r) * (1 - ease((t - b) / r))
-        pump = bump(0.45, 0.75, 0.2)                             # the second, smaller pump
+        pump = bump(0.1, 0.2, 0.17) + 0.8 * bump(0.5, 0.62, 0.17)  # the second, smaller pumps
         glance = bump(1.6, 2.4, 0.35)                            # over the shoulder, at the way he came
-        down = ease((t - 1.15) / 0.7)                            # the arms come down
+        down = ease((t - 0.85) / 0.95)                           # the arms come down
         brow = bump(2.55, 3.05, 0.3) if wipe else 0.0            # the back of the wrist across the brow
         P = {}
         stretch = bump(0.3, 0.9, 0.3)                            # a big breath in, the chest lifting, back arching
@@ -1904,40 +2235,42 @@ def extra_clips():
     new_action("fall_start")
     key(1, ready_pose())
     P = {}
-    torso(P, lean=0.1, look=0.35, hp=0.0)
-    leg(P, "L", hip=0.55, knee=0.8, ankle=-0.1)
-    leg(P, "R", hip=0.0, knee=0.5, ankle=0.2)
+    torso(P, lean=0.2, look=0.4, hp=0.08)
+    # (Anim round 9: checked in the crouch, thrown back on bent legs, the arms windmilling against each other,
+    # and down: he straightened up to a post with both arms held out for 20 frames, then sat.)
+    leg(P, "L", hip=0.95, knee=1.25, ankle=-0.25, out=0.1)
+    leg(P, "R", hip=0.3, knee=1.25, ankle=0.25, toe=0.3, out=0.13)
     arm(P, "L", fwd=1.35, elbow=1.5, out=0.35, curl=0.3, shrug=0.2)
     arm(P, "R", fwd=1.3, elbow=1.55, out=0.35, curl=0.3, shrug=0.2)
     key(6, P, y=-0.05)
     P = {}
     torso(P, lean=-0.25, look=0.35, hp=-0.08, roll=0.08)
-    leg(P, "L", hip=-0.35, knee=0.5, ankle=0.3)
-    leg(P, "R", hip=0.3, knee=0.4, ankle=0.0)
-    arm(P, "L", fwd=0.6, elbow=0.5, out=0.8, curl=0.2)
-    arm(P, "R", fwd=0.5, elbow=0.4, out=0.75, curl=0.2)
+    leg(P, "L", hip=-0.3, knee=1.0, ankle=0.35, toe=0.2, out=0.13)
+    leg(P, "R", hip=0.6, knee=0.95, ankle=-0.05, out=0.15)
+    arm(P, "L", fwd=1.7, elbow=0.7, out=0.5, curl=0.2)
+    arm(P, "R", fwd=0.35, elbow=0.6, out=0.75, curl=0.2)
     key(12, P, y=-0.3)
     P = {}
     torso(P, lean=-0.05, look=0.2, hp=-0.05, roll=-0.08)
-    leg(P, "R", hip=-0.3, knee=0.9, ankle=0.4)
-    leg(P, "L", hip=0.5, knee=1.1, ankle=0.0)
-    arm(P, "L", fwd=0.3, elbow=0.5, out=0.6, curl=0.3)
-    arm(P, "R", fwd=0.2, elbow=0.4, out=0.65, curl=0.3)
+    leg(P, "R", hip=-0.1, knee=1.45, ankle=0.35, toe=0.3, out=0.15)
+    leg(P, "L", hip=0.95, knee=1.4, ankle=-0.1, out=0.13)
+    arm(P, "L", fwd=0.4, elbow=0.6, out=0.7, curl=0.3)
+    arm(P, "R", fwd=1.35, elbow=0.8, out=0.45, curl=0.3)
     key(18, P, y=-0.5)
     P = {}
     torso(P, lean=-0.1, look=0.15, hp=-0.15)
-    leg(P, "L", hip=0.95, knee=0.8, ankle=0.0)
-    leg(P, "R", hip=0.7, knee=1.1, ankle=0.2)
+    leg(P, "L", hip=1.25, knee=1.45, ankle=-0.15, out=0.12)
+    leg(P, "R", hip=1.0, knee=1.75, ankle=0.15, toe=0.2, out=0.14)
     arm(P, "L", fwd=-0.1, elbow=0.4, out=0.5, curl=0.2)
     arm(P, "R", fwd=-0.15, elbow=0.35, out=0.55, curl=0.2)
-    key(22, P, z=solve_root(P) + 0.02, y=-0.56)  # legs going out from under him, the feet still over the stone
+    key(23, P, z=solve_root(P), y=-0.56)  # legs going out from under him, the feet still over the stone
     P = {}
     torso(P, lean=0.1, look=0.05, hp=-0.25)
     leg(P, "L", hip=1.4, knee=1.2, ankle=-0.1)
     leg(P, "R", hip=1.55, knee=1.6, ankle=0.1)
     arm(P, "L", fwd=-0.6, elbow=0.2, out=0.4, wrist=-0.5, curl=0.1)
     arm(P, "R", fwd=-0.55, elbow=0.25, out=0.4, wrist=-0.5, curl=0.1)
-    key(28, P, z=sit_ground(P), y=-0.6)  # lands on the seat
+    key(29, P, z=sit_ground(P), y=-0.6)  # lands on the seat
     for fr, look, br in ((34, -0.3, 0.0), (46, -0.25, 1.0), (58, -0.1, 0.0)):
         P = {}
         sit_look_up(P, look, br)
@@ -2183,7 +2516,7 @@ def extra_clips():
             # "Yes!": the fist cocks as he stops, is yanked down with a dip of the knees and a hunch, rebounds;
             # then the breath out, the head dropping, the hands going to the hips. (Not a stare at the sky
             # with the arms hung: it read as a statue.)
-            for fr, ph in ((DECEL + 3, 0), (DECEL + 5, 0), (DECEL + 7, 1), (DECEL + 11, 2), (DECEL + 18, 3)):
+            for fr, ph in ((DECEL + 12, 0), (DECEL + 14, 0), (DECEL + 17, 1), (DECEL + 21, 2), (DECEL + 30, 3)):
                 P = {}
                 if ph == 0:
                     # (the chest and head come round toward the lens behind him, so the pump reads)
@@ -2207,10 +2540,12 @@ def extra_clips():
                     for sd in "LR":
                         arm(P, sd, **AKIMBO)
                 key(fr, P)
-            t = DECEL + 18
+            t = DECEL + 30
         else:
             # Hands on the knees, back heaving, eyes up the road.
-            heave = ((5, 0.0), (11, 1.0), (17, 0.0), (23, 1.0)) if lvl == 2 else ((5, 0.0), (11, 1.0), (17, 0.0), (23, 1.0), (29, 0.0))
+            # (Down over a third of a second, one breath, and pushed back up as long: he folded from upright and
+            # straightened again in 3 frames each, a puppet's hinge.)
+            heave = ((22, 0.0), (28, 1.0), (33, 0.2))
             heave = tuple((DECEL + d, br) for d, br in heave)
             for fr, br in heave:
                 P = {}
@@ -2223,6 +2558,14 @@ def extra_clips():
                 # (On the floor: the stand-up root solve left this deep a crouch ~10 cm in the air.)
                 key(fr, P, z=floor_z(P, 0.0, 0.0))
             t = heave[-1][0]
+            for d, lean, look, bend, k in ((5, 0.6, 0.55, 0.2, 0.55), (11, 0.02, 0.2, 0.07, 0.0)):
+                P = {}
+                torso(P, lean=lean, look=look, hp=0.02 + 0.33 * k, breath=0.05 * (1 - k))
+                standing(P, wide=0.13, bend=bend)
+                for sd in "LR":
+                    arm(P, sd, fwd=0.15 + 0.6 * k, elbow=0.55 - 0.2 * k, out=0.2, curl=0.7)
+                key(t + d, P)
+            t += 11
         # Turn to the lens: three small steps, head leading.
         turn_to(t, FACE, arms=AKIMBO if lvl == 0 else FISTS)
         t += 14
@@ -2268,7 +2611,7 @@ def extra_clips():
             def arms1(P, i):
                 arm(P, "R", fwd=2.75 - 0.05 * (i % 2), elbow=0.15, out=-0.4, curl=1.35)
                 arm(P, "L", **AKIMBO)
-            hold(t + 10, FACE, arms1)
+            hold(t + 7, FACE, arms1)
             continue
         # High: the roar, arms flung wide; then two jumping cheers, fists up; then the V held.
         for d, sh in ((4, -1.0), (7, 1.0), (10, 0.4), (14, 1.0)):
@@ -2340,7 +2683,7 @@ def extra_clips():
     # The slowing steps on the game's braking curve (decel(): keyed every frame, so the planted feet stay
     # planted; two sparse keys let the left foot skate ~25 cm in a frame), then the rest 17 frames later.
     decel(1)
-    STAGE["dt"] = 17
+    STAGE["dt"] = 26
     # Plant, and a fist pump pulled down to the hip: "yes!" (the low-tier escape's payoff starts here).
     P = {}
     torso(P, lean=0.28, look=0.12, hp=0.08)
@@ -2356,18 +2699,10 @@ def extra_clips():
         arm(P, "R", fwd=2.75, elbow=0.3, out=-0.25, curl=1.35, twist=0.2)
         arm(P, "L", fwd=0.15, elbow=1.0, out=0.25, curl=0.9)
         key(fr, P)
-    # Turn back toward the ruins, breathing hard, a hand on the hip, chest up.
+    # Turn back toward the ruins in real steps, each foot pivoting where it stands (turn_to; it swung round
+    # 150° in half a second over feet that slid).
     akimbo = AKIMBO
-    for fr, yaw, lift_leg, br in ((33, 0.9, "R", 1.0), (38, 1.9, "L", 0.0), (43, 2.7, "R", 1.0), (48, 2.85, None, 0.0)):
-        P = {}
-        torso(P, lean=0.06, look=0.15, head_yaw=0.35 if fr < 41 else 0.0, breath=0.04 * br)
-        standing(P, wide=0.09, bend=0.06)
-        if lift_leg:
-            leg(P, lift_leg, hip=0.4, knee=0.7, ankle=0.1)
-        arm(P, "L", **akimbo)
-        arm(P, "R", fwd=0.7, elbow=2.0, out=0.25, curl=1.35, twist=0.2)
-        standing_turned(P, yaw)
-        key(fr, P)
+    turn_to(32, 2.85, arms=FISTS)
     # Two fingers to the brow, then out: a salute to the ruins.
     for fr, ph in ((54, 1), (62, 1), (68, 2), (76, 3)):
         P = {}
@@ -2384,16 +2719,22 @@ def extra_clips():
         key(fr, P)
     # And it holds as a payoff: the fist raised above the head, a hand on the hip, chest out, chin up,
     # still catching his breath (the result card shows over this; the clip clamps on its last key).
-    for fr, br in ((86, 0.0), (96, 1.0), (106, 0.0), (118, 1.0), (130, 0.0)):
+    for fr, br in ((86, 0.0), (92, 0.6)):
         P = {}
         torso(P, lean=-0.06, look=0.28, yaw=-0.1, breath=0.04 * br)
         standing(P, wide=0.1, bend=0.05)
         # Raised wide of the head (out < 0 overhead), so the lens in front still sees his face.
         arm(P, "R", fwd=2.3 + 0.05 * br, elbow=0.8, out=-0.42, curl=1.35, twist=0.25)
         arm(P, "L", **akimbo)
-        P["shoulder.R"] = (0.12, 0, 0)
         standing_turned(P, 2.85)
         key(fr, P)
+    # (Then the living hold of the other escapes: the fist shaken, brought down, the weight shifting. It
+    # was held up on five near-identical keys and froze on the last at 4.3 s, under the result card.)
+
+    def arms_s(P, i):
+        arm(P, "R", fwd=2.3, elbow=0.8, out=-0.42, curl=1.35, twist=0.25)
+        arm(P, "L", **akimbo)
+    hold(97, 2.85, arms_s)
 
     # ---------------------------------------------------------- win_leap: a bound and a leap, fist punched at the sky
     new_action("win_leap")
@@ -2521,22 +2862,40 @@ def epic_clips():
     # Drop: the lead leg shoots forward, the other folds under, the trunk lies back, a hand trails.
     # (Keyed every frame and never still: the stone chatters under him, the trunk rocks, the trailing hand
     # bounces, the lead heel skips; held between sparse keys he read as a statue sliding along.)
-    for fr in range(8, 26):
-        u = (fr - 8) / 17.0
+    LIE = {}
+    for fr in range(8, 28):
+        u = min(1.0, (fr - 8) / 17.0)
         y = 0.25 + 1.25 * (1 - (1 - u) ** 1.6)
         wob = 1.3 * (math.sin(fr * 0.9) + 0.5 * math.sin(fr * 2.1 + 1))
         P = {}
         # Down on the stone: sat on the folded right leg (thigh, shin and instep along the floor), the lead
         # heel skimming it. (Sat up on the right toes with the leg folded behind, he slid along ~30 cm in
         # the air.)
-        torso(P, lean=-0.55 + 0.05 * wob, look=0.6 + 0.05 * math.sin(fr * 0.7), hp=-0.2, roll=0.06 * wob, head_yaw=0.12 * math.sin(fr * 0.5))
-        leg(P, "L", hip=1.15 + 0.05 * math.sin(fr * 1.7), knee=0.12 + 0.1 * max(0.0, math.sin(fr * 1.7)), ankle=-0.25 + 0.08 * math.sin(fr * 1.1))
-        leg(P, "R", hip=0.5 + 0.04 * math.sin(fr * 0.9), knee=2.5, ankle=-1.0, toe=0.4, out=0.35 + 0.05 * wob)
-        arm(P, "R", fwd=-0.75 + 0.16 * math.sin(fr * 1.3), elbow=0.25 + 0.15 * max(0.0, math.sin(fr * 1.3)), out=0.35, wrist=-0.6, curl=0.3)
+        torso(P, lean=-0.55 + 0.05 * wob, look=-0.25 + 0.05 * math.sin(fr * 0.7), hp=-0.2, roll=0.06 * wob, head_yaw=0.12 * math.sin(fr * 0.5))
+        leg(P, "L", hip=1.66 + 0.02 * math.sin(fr * 0.9), knee=0.34 + 0.06 * max(0.0, math.sin(fr * 0.9)), ankle=-0.12 + 0.06 * math.sin(fr * 0.8))
+        leg(P, "R", **dict(FOLD, hip=FOLD["hip"] + 0.02 * math.sin(fr * 0.9), out=FOLD["out"] + 0.015 * wob))
+        arm(P, "R", fwd=-0.6 + 0.05 * math.sin(fr * 0.9), elbow=0.25 + 0.05 * max(0.0, math.sin(fr * 0.9)), out=0.45, wrist=-0.6, curl=0.3)
         arm(P, "L", fwd=1.3 + 0.16 * wob, elbow=0.7 + 0.15 * math.sin(fr * 0.8), out=0.35, curl=1.1)
-        key(fr, P, y=y * slide_carry(fr))
-        if fr == 8:
-            P8 = P
+        LIE[fr] = (P, y * slide_carry(fr))
+    P8 = LIE[8][0]
+    z4 = gait_root(0.5, RUN, 0.95)
+
+    def seat(fr, P):
+        # (Onto the hip on frame 13, out of the lying pose: a 74 cm drop.)
+        return z4 + (seat_z(P) - z4) * ease((fr - 4) / 8.5)
+    TUCK = {}
+    leg(TUCK, "L", hip=1.2, knee=0.72, ankle=-0.3)
+    leg(TUCK, "R", hip=0.52, knee=2.3, ankle=-0.6, out=0.11)
+    for fr in range(8, 22):
+        # (The legs open from the hop's tuck into the lying fold over the drop, not in the frame he passes 8.)
+        P = LIE[fr][0]
+        z = seat(fr, P)
+        w = ease((fr - 7) / 5.0)
+        if w < 1.0:
+            P = dict(P)
+            for nm in TUCK:
+                P[nm] = lerp_pose({nm: TUCK[nm]}, {nm: P.get(nm, (0.0, 0.0, 0.0))}, w)[nm]
+        key(fr, P, z=z, y=LIE[fr][1])
     # The run-in and the drop keyed every frame on the floor: left to the curves between the stride at 4
     # and the slide at 8, the lead foot swept down through the stone (the toes 14 cm under it at 6).
     for fr in (2, 3):
@@ -2561,10 +2920,7 @@ def epic_clips():
         leg(Q, "R", hip=R_[0], knee=R_[1], ankle=R_[2], out=0.15 * w)
         # (the hips sink on a steady curve, the feet clear of the stone: held up by the legs to 6 they fell
         # 28 cm in two frames)
-        z4, z8 = gait_root(0.5, RUN, 0.95), floor_z(P8, 0.0, 0.25)
-        zl = z4 + (z8 - z4) * ease((fr - 4) / 4.0)
-        key(fr, Q, z=max(zl, floor_z(Q, x_ * (1 - w), 0.25 * w) - 0.01), x=x_ * (1 - w), y=0.25 * w * slide_carry(fr))
-    P25 = P
+        key(fr, Q, z=seat(fr, P8), x=x_ * (1 - w), y=0.25 * w * slide_carry(fr))
     # Up: the folded knee drives him onto his feet. (The lead leg comes up and folds first, the foot kept
     # off the stone: swung straight round to the kneel, it swept 15 cm down through it.)
     P = {}
@@ -2573,8 +2929,12 @@ def epic_clips():
     leg(P, "R", hip=0.6, knee=2.1, ankle=0.35, out=0.14)
     arm(P, "R", fwd=0.2, elbow=0.4, out=0.35, wrist=-0.6, curl=0.4)
     arm(P, "L", fwd=1.0, elbow=1.2, out=0.25, curl=1.1)
-    for fr, w in ((26, 0.3), (27, 0.65)):  # (keyed through: eased into and out of 28, the limbs all but stopped)
-        key(fr, lerp_pose(P25, P, w), y=1.5 + 0.12 * w)
+    # (From 22 on, over 7 frames: the hips have 45 cm to come up now that he sits on the stone.)
+    z28 = floor_z(P, 0.0, 1.62)
+    for fr in range(22, 28):
+        w = ease((fr - 21) / 7.0)
+        zl = seat_z(LIE[fr][0])
+        key(fr, lerp_pose(LIE[fr][0], P, w), z=zl + (z28 - zl) * w, y=LIE[fr][1] + (1.62 - LIE[fr][1]) * w)
     key(28, P, y=1.62)
     P28 = P
     P = {}
@@ -2741,6 +3101,9 @@ def nudge(P, bone, dx=0.0, dy=0.0, dz=0.0):
 
 
 OBST_CADENCE = 1.945  # stride cycles per clip second through the moves (runner.ts OBST_CADENCE)
+# The turn cut's run-in: 8 frames at the moves' cadence to the plant's strike (phase 0.5) on frame 9, so it
+# starts this far before the stride's left strike (runner.ts OBSTACLES.turn_cut_L from = 1 - CUT_IN).
+CUT_IN = 8 * OBST_CADENCE / FPS - 0.5
 
 
 def hand_back(f_land, Q, ph_end, f_end, f_pose=None, k0=1.0, absorb=None, sink=0.0, zq=None, leg_n=3.0, arm_n=None, stance=None):
@@ -2822,14 +3185,32 @@ VY = 1.75  # the legs swing round to his left
 VT = 0.45
 VL = (2.12, 2.18, 2.02)  # and up (thigh flexion) through the plant
 VA = (1.0, 0.85, 0.1, -0.65, -1.1)  # the support arm: reach, plant start, over it, plant end, shove
-SLIDE_Z = -0.55
+# (Anim round 9: the root of the lying slide, the right hip's and thigh's skin on the stone: seat_z of slide_lie is
+# within a centimetre of it. At -0.55 he slid with the hip 23 cm and the thigh 22 cm up, only a toe touching.)
+SLIDE_Z = -0.785
+# The folded leg of a slide, flat on the stone: thigh, shin and instep in the floor's plane, the knee out to
+# his right and ahead, the foot behind it (solved on the deformed mesh; the hip turned ≤ 48°, its natural range).
+FOLD = dict(hip=0.72, knee=2.45, ankle=0.8, out=1.48, yaw=0.24)
 # The slide's drop: from the right foot's strike (frame 8.7) to the first lying key. Over 7 frames, not 5:
 # the run-up's last stride key (8) to the tuck (9) was one authored frame, 53 cm of right foot, and at the
 # top tier's 1.45x the foot jumped 54 cm in a game frame. runner.ts OBSTACLES.slide moves with it.
 SLIDE_LIE = 15
+# The rise (anim round 9): the left heel strikes the stone on SL_STRIKE (the gait's phase 0 there) and the clip
+# ends on SL_END, on the gait's phase SL_TO (runner.ts OBSTACLES.slide.to; it handed back on 0.45 before).
+SL_STRIKE = SLIDE_LIE + 11
+SL_END = SLIDE_LIE + 21
+SL_TO = (SL_END - SL_STRIKE) * 1.945 / 30
 TK_F = 0
-# The hips' share of the drop by frame (8 → SLIDE_LIE): ≤ 4 cm/frame² (≤ ~9 in game at the top tier).
-SLIDE_DROP = (0.0, 0.03, 0.12, 0.28, 0.48, 0.68, 0.86, 1.0)
+# The hips' share of the drop: from frame 8 onto the stone at SLIDE_SEAT, a couple of frames after the body
+# has taken the lying pose (he lands on the hip out of it): the fall is 73 cm, and in 7 frames it would
+# outrun gravity twice over.
+SLIDE_SEAT = 17
+
+
+def slide_sink(f):
+    return ease((f - 8) / float(SLIDE_SEAT - 8))
+
+
 # The push-off toes bend at most this far (rad) as the heel comes up: bent to keep them flat, they flicked
 # ~30° up and back in two frames at the top tier as the foot left (the tips dip ~1 cm into the stone).
 SLIDE_TOE = 0.3
@@ -2867,7 +3248,9 @@ def slide_lie(fr):
     P = {}
     # Down on the right hip: the folded leg lies flat (thigh turned out), the trunk well back.
     # (The lean back is mostly the pelvis rolling back; the spine itself arches no more than ~25°.)
-    torso(P, lean=-0.56 + 0.04 * wob, look=0.4 + 0.04 * math.sin((fo - 4) * 0.6), hp=-0.36, roll=0.05 + 0.04 * wob,
+    # (The chin tucked, the eyes along his body to where he is going: with the head let back he slid under the
+    # beam staring at the sky.)
+    torso(P, lean=-0.56 + 0.04 * wob, look=-0.42 + 0.04 * math.sin((fo - 4) * 0.6), hp=-0.36, roll=0.05 + 0.04 * wob,
           head_yaw=0.08 * math.sin((fo - 4) * 0.5))
     # (The limbs' chatter at 1.8x: played at the slower rate of the longer stride, the slide lay still as
     # a held pose, under a degree a frame.)
@@ -2877,9 +3260,9 @@ def slide_lie(fr):
     # (Anim round 8: eased in over 6 keys. Over 3, linear, the heel settled onto the stone and was kicked off it again on
     # the next key: at 20x the lead foot stopped (2 cm a frame), jumped 7-8 cm, and stopped.)
     cl = c * ease((fr - SLIDE_LIE + 1) / 6.0)
-    leg(P, "L", hip=1.24 + cl * 0.04 * math.sin((fo - 4) * 1.1), knee=0.1 + cl * 0.08 * max(0.0, math.sin((fo - 4) * 1.1)), ankle=-0.3 + cl * 0.06 * math.sin((fo - 4) * 0.9))
-    leg(P, "R", hip=0.86 + c * 0.03 * math.sin((fo - 4) * 0.8 + 1.0), knee=2.4, ankle=0.3, out=0.9 + c * 0.04 * wob)
-    arm(P, "R", fwd=-0.5 + c * 0.06 * math.sin((fo - 4) * 0.9), elbow=0.2 + c * 0.06 * max(0.0, math.sin((fo - 4) * 0.9)), out=0.5, wrist=-0.6, curl=0.3)
+    leg(P, "L", hip=1.44 + cl * 0.02 * math.sin((fo - 4) * 0.8), knee=0.34 + cl * 0.05 * max(0.0, math.sin((fo - 4) * 0.8)), ankle=-0.12 + cl * 0.05 * math.sin((fo - 4) * 0.7))
+    leg(P, "R", **dict(FOLD, hip=FOLD["hip"] + c * 0.015 * math.sin((fo - 4) * 0.8 + 1.0), out=FOLD["out"] + c * 0.02 * wob))
+    arm(P, "R", fwd=-0.5 + c * 0.018 * math.sin((fo - 4) * 0.9), elbow=0.2 + c * 0.025 * max(0.0, math.sin((fo - 4) * 0.9)), out=0.5, wrist=-0.6, curl=0.3)
     arm(P, "L", fwd=0.3 + c * 0.08 * wob, elbow=0.45 + c * 0.06 * math.sin((fo - 4) * 0.6), out=0.45, curl=1.0)
     return P
 
@@ -2923,7 +3306,7 @@ def slide_drop():
     for f in range(9, f1):
         G, xg = loco(ph(f), OG)
         zg = gait_root(ph(f), OG)
-        d = SLIDE_DROP[f - f0]
+        d = slide_sink(f)
         z = zg + (SLIDE_Z - zg) * d
         P = dict(G)
         for b in set(G) | set(L1):
@@ -2958,7 +3341,7 @@ def slide_drop():
             P[b] = tuple(v[3 + 3 * i:6 + 3 * i])
     for f in range(9, f1):
         P, z, x = keys[f]
-        key(f, P, z=max(z, floor_z(P, x, 0.0)), x=x)
+        key(f, P, z=z, x=x)
 
 
 def plant_hand(action, side, f0, f1, where, ramp=1):
@@ -3200,30 +3583,100 @@ def obstacle_clips():
     # (Keyed every frame and never still: on three near-identical keys he slid along as a statue for 7 frames.)
     for fr in range(SLIDE_LIE, 23 + dt):
         P = slide_lie(fr)
-        key(fr, P, z=SLIDE_Z)
-    P_lie = P
-    # Up: the folded right knee and the planted left heel lever him back over his feet. (Over 4 frames
-    # with a key on the way, not 3: lifted off the stone at once, the hips jolted at the critic's limit.)
-    P = {}
-    torso(P, lean=0.55, look=0.45, hp=0.2)
-    leg(P, "L", hip=1.4, knee=1.75, ankle=-0.2)
-    leg(P, "R", hip=0.15, knee=1.9, ankle=0.3, toe=0.6)
-    arm(P, "R", fwd=0.9, elbow=1.2, out=0.25, curl=1.0)
-    arm(P, "L", fwd=-0.4, elbow=1.1, out=0.3, curl=1.0)
-    z_up = solve_root(P)
-    # (Every frame on the way up, the left heel kept on the stone: between 20 and 22 it sank 4 cm into it.)
-    for fr, w, zw in ((24 + dt, 0.45, 0.35), (25 + dt, 0.72, 0.68)):
-        Q = lerp_pose(P_lie, P, w)
-        key(fr, Q, z=max(SLIDE_Z + (z_up - SLIDE_Z) * zw, floor_z(Q)))
-    key(26 + dt, P, z=z_up)
-    P = {}
-    torso(P, lean=0.45, look=0.45, hp=0.18)
-    leg(P, "L", hip=0.7, knee=0.8, ankle=-0.05)
-    leg(P, "R", hip=-0.3, knee=1.0, ankle=0.6, toe=0.6)
-    arm(P, "R", fwd=1.0, elbow=1.4, curl=1.0)
-    arm(P, "L", fwd=-0.6, elbow=1.1, out=0.25, curl=1.0)
-    key(29 + dt, P)
-    hand_back(26 + dt, P, 0.45, 34 + dt, f_pose=29 + dt, k0=0.9, leg_n=4.0)
+        zg = gait_root((fr - 1) * OBST_CADENCE / FPS, OG)
+        key(fr, P, z=zg + (SLIDE_Z - zg) * slide_sink(fr))
+    # Up (anim round 9): the lead (left) heel comes down onto the stone on SL_STRIKE and is the stride's own
+    # left stance from there, solved on the floor (slide_stance: the anchor going back at the floor's pace)
+    # while the hips rise over it, the chest driving forward and the right arm with it; the left foot leaves
+    # the stone on the gait's toe-off and the right leg, folded under him, swings through to the run's right
+    # strike. Keyed every frame on the tier's gait (OG) from the strike's phase, so the clip ends on the gait
+    # at SL_TO (runner.ts OBSTACLES.slide.to). (The rise was keyed as poses: the heel touched down, slowed,
+    # then hovered forward a few cm over the stone for 4 frames, 20-26 cm a frame against the floor at the
+    # sprint's tier, and planted again for the gait's own stance: the heel slide as he rose, beam5.)
+    UP = {}
+    torso(UP, lean=0.55, look=0.45, hp=0.2)
+    arm(UP, "R", fwd=0.9, elbow=1.2, out=0.25, curl=1.0)
+    arm(UP, "L", fwd=-0.4, elbow=1.1, out=0.3, curl=1.0)
+    c = OBST_CADENCE / FPS
+    t_off = SL_STRIKE + OG["ts"] / c  # the left toe-off (frames)
+    f_up = 22 + dt  # the trunk starts up off the stone
+    f_fold = SL_STRIKE - 5  # the lead leg starts to draw in, the knee folding, the heel coming down
+    trunk = ("hips", "spine", "chest", "neck", "head")
+
+    def hips_z(fr, zg):
+        # Up off the stone to the gait's height by just after the toe-off (the push), eased in from a couple
+        # of frames before the trunk comes up (the legs draw in and take the weight first).
+        return SLIDE_Z + (zg - SLIDE_Z) * ease((fr - (f_up - 1.5)) / (t_off + 1.0 - (f_up - 1.5)))
+
+    def lstance(fr, P, z):
+        return slide_stance("L", fr, z, -P["hips"][0], P["hips"][1], P["hips"][2], G=OG, fs=SL_STRIKE)
+    lbones = ("thigh.L", "shin.L", "foot.L", "toe.L")
+    frames = {}
+    for fr in range(f_fold, SL_END + 4):
+        lie_f = slide_lie(min(fr, 22 + dt))
+        ph = ((fr - SL_STRIKE) * c) % 1.0
+        G, xg = loco(ph, OG)
+        zg = gait_root(ph, OG)
+        P = {}
+        for nm in set(G) | set(lie_f):
+            b, sd = (nm.split(".") + [""])[:2]
+            lie, gait = lie_f.get(nm, (0.0, 0.0, 0.0)), G.get(nm, (0.0, 0.0, 0.0))
+            if b in trunk or b in ("shoulder", "upper_arm", "forearm", "hand", "fingers"):
+                # the trunk comes forward off the stone (UP), the right arm driving, then into the gait's carriage
+                v = lerp_pose({nm: lie}, {nm: UP.get(nm, gait)}, ease((fr - (f_up - 1)) / 4.0))[nm]
+                # (The arms take the stride's own swing up from the strike: held forward past it, the right arm met
+                # a stride that already had it going back, and jumped 37° at the hand-back at 20x.)
+                P[nm] = lerp_pose({nm: v}, {nm: gait}, ease((fr - SL_STRIKE) / 5.5) if b in trunk else ease((fr - (SL_STRIKE - 1.5)) / 4.5))[nm]
+            elif sd == "R":
+                # the folded right leg swings through under him into the gait's swing
+                P[nm] = lerp_pose({nm: lie}, {nm: gait}, ease((fr - f_up) / 6.0))[nm]
+            else:
+                P[nm] = gait
+        z = hips_z(fr, zg)
+        if SL_STRIKE <= fr <= t_off + 1:
+            P.update(lstance(fr, P, z))  # (one past the toe-off: the swing's start takes its velocity from it)
+        frames[fr] = (P, z, xg * ease((fr - SL_STRIKE) / 6.0), G, lie_f)
+
+    # The lead leg comes down from the lying pose (still, the leg out long) into the strike's solve, arriving
+    # with the stance's own motion (the foot already going back with the floor): Hermite through the leg's
+    # world-frame flexion (so the pelvis coming up does not swing it) and its joints.
+    def vec(P, H=None):
+        H = P["hips"] if H is None else H
+        return [-P["thigh.L"][0] + H[0]] + [P[b][0] for b in lbones[1:]]
+
+    def put(P, v):
+        P["thigh.L"] = (-(v[0] - P["hips"][0]),) + tuple(P["thigh.L"][1:])
+        for i, b in enumerate(lbones[1:]):
+            P[b] = (v[1 + i],) + tuple(P[b][1:])
+    v0 = vec(frames[f_fold][4], frames[f_fold][0]["hips"])
+    vs, vn = vec(frames[SL_STRIKE][0]), vec(frames[SL_STRIKE + 1][0])
+    pts = [(f_fold, v0, [0.0] * 4), (SL_STRIKE, vs, [y - x for x, y in zip(vs, vn)])]
+    for fr in range(f_fold, SL_STRIKE):
+        P, _, _, _, lie_f = frames[fr]
+        w = ease((fr - f_fold) / float(SL_STRIKE - f_fold))
+        for nm in lbones:  # (the side and twist components eased; the flexion below)
+            P[nm] = lerp_pose({nm: lie_f[nm]}, {nm: frames[SL_STRIKE][0][nm]}, w)[nm]
+        put(P, _hermite(pts, fr))
+    # Off the stone: from the stance's last solve into the gait's swing, Hermite again (out at the push's
+    # speed, into the gait's own swing three frames on).
+    fo = int(math.floor(t_off))
+    va, vb = vec(frames[fo][0]), vec(frames[fo - 1][0])
+    ve = vec(frames[fo + 3][3], frames[fo + 3][0]["hips"])
+    vf = vec(frames[fo + 4][3], frames[fo + 4][0]["hips"])
+    pts = [(fo, va, [x - y for x, y in zip(va, vb)]), (fo + 3, ve, [y - x for x, y in zip(ve, vf)])]
+    for fr in range(fo + 1, fo + 3):
+        P, _, _, G, _ = frames[fr]
+        w = ease((fr - fo) / 3.0)
+        for nm in lbones:
+            P[nm] = lerp_pose({nm: P[nm]}, {nm: G[nm]}, w)[nm]
+        put(P, _hermite(pts, fr))
+    for fr in range(fo + 3, SL_END + 1):
+        P, _, _, G, _ = frames[fr]
+        for nm in lbones:
+            P[nm] = G[nm]
+    for fr in range(f_fold, SL_END + 1):
+        P, z, x, _, _ = frames[fr]
+        key(fr, P, z=z, x=x)
 
     # ---------------------------------------------------------- vault: a one-hand speed vault over the toppled pillar
     # (pillar_topple_0: Ø 0.95 m, top ~0.93 m). Off the left foot, the right hand plants on top; the body
@@ -3344,7 +3797,12 @@ def obstacle_clips():
         # Keyed every frame: the stride runs on underneath (phase knots below) and the cut's accents (the
         # plant, the lean in, the arms for balance) blend in and out over it. Keyed only every 4 frames, the
         # in-betweens cut corners off the gait's curves and the shin snapped (~30°/frame) into the clip.
-        knots = [(1, 0.0), (9, 0.5), (13, 0.75), (16, 0.85), (19, 1.0)]
+        # (Anim round 9: the run-in steps on at the moves' cadence, like every other move's (run_up), so it
+        # starts CUT_IN of a stride before the strike and still plants on frame 9. From phase 0 to 0.5 over
+        # 8 frames it ran 3.6% slower than the stride the runtime plays it at (obstacleRate keeps the clip at
+        # the run's cadence / OBST_CADENCE): the ball of the foot planted at the hand-in skidded 3.6-4.7 cm
+        # a frame for two frames at the 5x tier as the cut began. runner.ts OBSTACLES.turn_cut_* from.)
+        knots = [(1, -CUT_IN), (9, 0.5), (13, 0.75), (16, 0.85), (19, 1.0)]
 
         def phase_at(fr):
             for (f0, a), (f1, b) in zip(knots, knots[1:]):
@@ -3450,6 +3908,34 @@ def floor_z(P, x=0.0, y=0.0):
             lo = min(lo, (M @ p.head).z - 0.088, (M @ p.tail).z - 0.05)
         elif base in RAD:
             lo = min(lo, (M @ p.head).z - RAD[base], (M @ p.tail).z - RAD[base])
+    RIG.animation_data.action = act
+    return -lo
+
+
+SEAT = ("hips", "thigh.R")
+_SKIN = {}
+
+
+def seat_z(P, parts=SEAT):
+    """The root height that lays the named parts' own skin on the floor (the lowest vertex of the deformed body
+    mesh weighted mostly to them; the bone radii of floor_z sat a sliding body on a folded foot's heel, the
+    hip 23 cm in the air)."""
+    mesh = _skin()
+    if mesh is None:
+        return floor_z(P)
+    if parts not in _SKIN:
+        nm = {g.index: g.name for g in mesh.vertex_groups}
+        _SKIN[parts] = np.array([bool(v.groups) and nm[max(v.groups, key=lambda g: g.weight).group] in parts for v in mesh.data.vertices])
+    act = RIG.animation_data.action
+    RIG.animation_data.action = None
+    pb = RIG.pose.bones
+    for p in pb:
+        p.rotation_euler = Euler((0, 0, 0))
+        p.location = Vector((0, 0, 0))
+    for name, rot in P.items():
+        pb[name].rotation_euler = Euler(rot)
+    bpy.context.view_layer.update()
+    lo = _mesh_low(mesh, _SKIN[parts])
     RIG.animation_data.action = act
     return -lo
 

@@ -103,7 +103,7 @@ export interface FxBudget {
   beams: number;
   /** Gold and jade escape glints alive at once. */
   sparks: number;
-  /** A splash's elements (white water, foam, mist) at full strength (fxSplash: a crown ~half of it). */
+  /** A splash's quads (crown, plume, foam, drops; fxSplash: a body's whole splash is ~80 of them). */
   splash: number;
 }
 

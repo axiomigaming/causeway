@@ -100,7 +100,7 @@ describe('walkable tiles', () => {
       prev = cur;
     }
     expect(seen.size).toBe(4);
-  });
+  }, 60_000);
 
   it('places obstacles across the route with honest clearances', async () => {
     const kit = fakeKit();

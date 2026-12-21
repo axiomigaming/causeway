@@ -818,7 +818,9 @@ class GradeEffect extends Effect {
         // Tier-up warmth (camera round 2): a lift of the lights, not an offset. (It was 0.05 added to
         // every pixel: the blacks rose to a milky grey over the whole frame for a second.)
         c *= 1.0 + glow * mix(vec3(0.04, 0.02, 0.0), vec3(0.16, 0.1, 0.02), hl);
-        c += vec3(1.0, 0.92, 0.78) * flash;
+        // (FX round 9: a flash brightens the light, with only a breath of veil: added flat, at a big escape's
+        // 0.28 it lifted every black to a milky grey for a moment, the whole frame washed out.)
+        c = c * (1.0 + flash * vec3(2.0, 1.84, 1.56) * (0.35 + 0.65 * hl)) + vec3(1.0, 0.92, 0.78) * flash * 0.15;
         c = mix(c, vec3(0.03, 0.025, 0.02), fade);
         outputColor = vec4(max(c, 0.0), inputColor.a);
       }`,
@@ -1032,7 +1034,7 @@ export class Post {
     const tension = p.tension ?? 0;
     g.get('tension')!.value = tension;
     // The frame closes in as the multiplier climbs.
-    this.vignette.darkness = 0.5 + p.speed * 0.2 + p.cold * 0.25 + tension * 0.3;
+    this.vignette.darkness = 0.38 + p.speed * 0.16 + p.cold * 0.2 + tension * 0.3;
     this.vignette.offset = 0.28 - tension * 0.08;
     if (this.lens) this.lens.uniforms.get('exposure')!.value = EXPOSURE * this.exposureK * this.lookExposure * (1 - 0.12 * p.cold);
   }

@@ -523,7 +523,7 @@ export class CameraRig {
     this.pull = this.pullTarget = 1;
     this.standBack = this.standBackV = 0;
     this.runBack = this.runBackV = this.runBackWant = 0;
-    this.zoom = 1;
+    this.zoom = this.endWide = 1;
     this.zoomV = 0;
     this.sideK = this.sideV = 0;
     this.fov = 58;
@@ -549,7 +549,7 @@ export class CameraRig {
     this.joltX = this.joltY = 0;
     this.standBack = this.standBackV = 0;
     this.runBack = this.runBackV = this.runBackWant = 0;
-    this.zoom = 1;
+    this.zoom = this.endWide = 1;
     this.zoomV = 0;
     this.fovKick = 0;
     this.bob = this.bobV = this.sway = this.swayV = 0;
@@ -1387,6 +1387,8 @@ export class CameraRig {
   /** Round 20: the escape's lens widening (tan of the half-angle times this), in place of a long stand-back. */
   private zoom = 1;
   private zoomV = 0;
+  /** FX round 9: the wider lens the pier's far end asks for beside the card (1: none). */
+  private endWide = 1;
   private tmp2 = new THREE.Vector3();
   private tmp3 = new THREE.Vector3();
   /**
@@ -1960,7 +1962,9 @@ export class CameraRig {
     // (Camera round 7: with the stake line faded under a beam, the band's top is the multiplier's foot.)
     if (this.mode === 'run') hi += ((2 * STAKE_LINE_PX) / this.heightPx) * this.stakeFade;
     if (hi - lo < 0.2) return;
-    const tanV = Math.tan((this.fov * this.fovK * Math.PI) / 360);
+    // (FX round 9: a fall's wider lens, see below, is part of what it frames with; 1 but for the pier.)
+    const wide = this.mode === 'crash' ? this.zoom : 1;
+    const tanV = Math.tan((this.fov * this.fovK * Math.PI) / 360) * wide;
     const tanH = tanV * c.aspect;
     if (inGap) {
       // FX round 21 (coordinator): the slabs gave and he went down into the water. While the lens
@@ -2104,8 +2108,12 @@ export class CameraRig {
         const uc = this.uiCol;
         const cm = this.colMargin();
         const besideW = uc && uc[1] - uc[0] < 0.62 ? Math.max(0.3, this.sideX > 0 ? mx - (uc[1] * 2 - 1 + cm) : uc[0] * 2 - 1 - cm + mx) : 0.6;
-        const needH = (m.right - m.left) / ((side > 0.5 ? besideW : 2 * mx) * tanH * 0.92);
-        const k = Math.max(needV, needH);
+        let needH = (m.right - m.left) / ((side > 0.5 ? besideW : 2 * mx) * tanH * 0.92);
+        // FX round 9 (critic, desktop pillar in world 7: the pier's broken end ran off the frame's right edge). So
+        // far out from the frame's middle the same angle covers half as much frame again: what must fit
+        // beside the card with a far end to it (see sideEnd) is measured in angle, not across the axis.
+        if (this.mode === 'crash' && this.sideEnd && this.sideK > 0.5) needH = Math.max(needH, this.besideNeed(tanH));
+        const k = Math.max(needV, needH) * wide;
         if (k > 1) want = Math.min(3.5, m.depth * (k - 1));
         // Round 20 (coordinator, cash-out review): the escape stands back a metre at most; the rest
         // is taken by a wider lens. Under the multiplier and the dock the band is short, and the
@@ -2127,6 +2135,7 @@ export class CameraRig {
           if (hit !== null && hit < len) want = Math.max(0, want - (len - hit) - 0.5);
         }
       }
+      if (this.mode === 'crash') zoomWant = this.endWide;
       // Critically damped (it starts from rest, so the dolly-out has no lurch at its first frame).
       const w = 4;
       this.zoomV += (w * w * (zoomWant - this.zoom) - 2 * w * this.zoomV) * dt;
@@ -2138,6 +2147,9 @@ export class CameraRig {
         c.position.addScaledVector(this.tmp, -this.standBack);
         if (!measure()) return;
       }
+      // (FX round 9: what the stand-back cannot give — a wall behind the lens — is taken by a wider lens, a
+      // seventh at most: for the next frame's spring, above.)
+      this.endWide = this.mode === 'crash' && this.sideEnd && this.sideK > 0.5 ? THREE.MathUtils.clamp(this.besideNeed(tanH) * wide, 1, 1.14) : 1;
       // Camera round 5 (QA, stairs): in the run, when boots to crown no longer fit the band (a climb,
       // the lens under him), the boots won and his head rose behind the multiplier. The chase stands
       // back instead (the composition, next frames, eased): to the depth he fits from, kept while he
@@ -2246,6 +2258,14 @@ export class CameraRig {
       const cp = Math.max(0.5, Math.hypot(this.tmp.x, this.tmp.z));
       c.rotateOnWorldAxis(WORLD_UP, pan / lerp(1, cp, this.sideK));
     }
+  }
+  /** The measured extent (frameM) over the room between the card's column and the frame's edge, both as angles. */
+  private besideNeed(tanH: number): number {
+    const uc = this.uiCol;
+    if (!uc || uc[1] - uc[0] >= 0.62) return 1;
+    const inner = this.sideX > 0 ? uc[1] * 2 - 1 : 1 - uc[0] * 2;
+    const room = Math.atan(0.97 * tanH) - Math.atan((inner + this.colMargin()) * tanH);
+    return (Math.atan(this.frameM.right) - Math.atan(this.frameM.left)) / Math.max(0.15, room);
   }
   /**
    * How far (NDC) the figure's outermost bone stays off the card's column beside it. Camera round 8
