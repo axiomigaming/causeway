@@ -24,7 +24,7 @@ export class Fx {
   readonly glory = new Glory();
   readonly pool = new LightPool();
   readonly bars = new Letterbox();
-  /** Anim round 7: white water, foam and mist of a splash (fxSplash). */
+  /** White water, foam and droplets of a splash (fxSplash). */
   readonly splash = new Splash(FX_CAPACITY.splash);
   budget: FxBudget = fxBudget('high');
   private rim: RimUniforms | null = null;
@@ -36,7 +36,6 @@ export class Fx {
 
   constructor() {
     this.root.name = 'fx';
-    this.billows.water = this.splash;
     this.root.add(this.cracks.mesh, this.rings.mesh, this.billows.mesh, this.flock.mesh, this.beams.mesh, this.sparkles.points, this.glory.mesh, this.pool.mesh, this.bars.mesh, this.splash.mesh);
     // Nothing here is solid: none of it may cast (or take) a shadow.
     this.root.traverse((o) => {

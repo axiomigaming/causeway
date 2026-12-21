@@ -71,3 +71,29 @@ describe('moves hand back on the phase their last frame is keyed on', () => {
     }
   }
 });
+
+/**
+ * And a move starts on OBSTACLES[move].from: the runtime waits for that phase and plays the clip at the stride's own
+ * cadence, so its first frame must be the gait at that phase. (The turn cuts started on 0 / 0.5 with a run-in 3.6%
+ * slower than the stride it is played at: the planted ball skidded 3.6-4.7 cm a frame as a cut began at 5x. They now
+ * start 0.0187 of a stride earlier, runner_anim.py CUT_IN.)
+ */
+describe('moves start on the phase their first frame is keyed on', () => {
+  const { anims } = load();
+  const legs = ['thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R'];
+  for (const move of ['jump_log', 'leap_gap', 'vault', 'slide', 'turn_cut_L', 'turn_cut_R'] as const) {
+    for (const [sfx, gait] of [['', 'run'], ['_sprint', 'sprint'], ['_dash', 'dash']] as const) {
+      it(`${move}${sfx}`, () => {
+        const M = anims.get(move + sfx)!;
+        const G = anims.get(gait)!;
+        const cyc = G.get('foot.L')!.t[G.get('foot.L')!.t.length - 1]! - G.get('foot.L')!.t[0]!;
+        // (The first two frames: the phase's rate as well as its start.)
+        const err = (ph: number) =>
+          [0, 1 / 30].reduce((s, t) => s + legs.reduce((a, n) => a + deg(at(M.get(n)!, t), at(G.get(n)!, ((((ph + (t * 1.945)) % 1) + 1) % 1) * cyc)), 0), 0);
+        expect(err(OBSTACLES[move].from)).toBeLessThan(4);
+        expect(err(OBSTACLES[move].from + 0.012)).toBeGreaterThan(err(OBSTACLES[move].from));
+        expect(err(OBSTACLES[move].from - 0.012)).toBeGreaterThan(err(OBSTACLES[move].from));
+      });
+    }
+  }
+});

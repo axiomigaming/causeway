@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { Splash } from './fxSplash';
 
 /**
  * Billowing dust clouds: soft, sun-lit sprites that roll outward, swell and rise. Each sprite is a
@@ -15,13 +14,21 @@ const VERT = /* glsl */ `
   attribute vec4 aData; // size, alpha, rotation, seed
   attribute vec3 aTint;
   uniform vec3 uSunView;
+  uniform vec4 uFig;     // the figure on screen: centre (NDC) and half-size (NDC)
+  uniform vec2 uFigK;    // his depth from the lens (m), and how strongly dust in front of him thins (0..1)
   varying vec2 vUv;
   varying float vA;
+  varying vec2 vFig;     // this point's place against the figure, in his half-sizes
+  varying float vFront;  // how far this sprite stands in front of him (0..1)
   varying vec3 vTint;
   varying vec2 vSun;
   varying float vSeed;
   void main() {
     vec4 mvPosition = viewMatrix * vec4(aPos, 1.0);
+    // FX round 9: drawn a third of its size nearer the lens (never past halfway to it), as the particles are:
+    // a camera-facing sprite rising from the floor or brushing a wall was cut by it along a hard straight line.
+    float depth0 = -mvPosition.z;
+    mvPosition.xyz += normalize(-mvPosition.xyz) * min(aData.x * 0.33, -mvPosition.z * 0.5);
     float c = cos(aData.z), s = sin(aData.z);
     mvPosition.xy += mat2(c, s, -s, c) * position.xy * aData.x;
     vUv = position.xy + 0.5;
@@ -34,6 +41,10 @@ const VERT = /* glsl */ `
     vTint = aTint;
     vSeed = aData.w;
     gl_Position = projectionMatrix * mvPosition;
+    // FX round 9: dust between the lens and the figure thins over him (a soft falloff round his silhouette's
+    // ellipse), so a cloud never hides him; dust behind him is untouched.
+    vFig = (gl_Position.xy / max(gl_Position.w, 1e-3) - uFig.xy) / max(uFig.zw, vec2(1e-3));
+    vFront = uFigK.y * smoothstep(-0.3, 0.8, uFigK.x - depth0);
     #include <fog_vertex>
   }`;
 
@@ -48,6 +59,8 @@ const FRAG = /* glsl */ `
   varying vec3 vTint;
   varying vec2 vSun;
   varying float vSeed;
+  varying vec2 vFig;
+  varying float vFront;
   float dens(vec2 uv) {
     vec2 c = uv - 0.5;
     float r = length(c) * 2.0;
@@ -63,10 +76,16 @@ const FRAG = /* glsl */ `
     // Back-lit: the thin edges of the cloud catch the light.
     col += uSunCol * vTint * uBack * (1.0 - smoothstep(0.0, 0.55, d)) * 0.9;
     float a = smoothstep(0.0, 0.65, d) * 0.9 * vA;
+    a *= 1.0 - 0.85 * vFront * (1.0 - smoothstep(0.7, 1.9, length(vFig)));
     gl_FragColor = vec4(col, a);
     #include <fog_fragment>
   }`;
 
+let shared: THREE.DataTexture | null = null;
+/** The dust's noise, made once (the particles break their larger puffs up with it too). */
+export function dustNoise(): THREE.DataTexture {
+  return (shared ??= noiseTexture());
+}
 function noiseTexture(size = 128): THREE.DataTexture {
   // Tiling value-noise fbm with billowy (abs) octaves: cauliflower lumps.
   let seed = 7;
@@ -119,7 +138,7 @@ export interface PuffOpts {
   size: [number, number];
   life: number;
   alpha: number;
-  /** Colour gain. 1.6 or more in every channel is white water, handed to the splash (Billows.water). */
+  /** Colour gain. */
   tint?: THREE.Color;
   /** Upward drift (m/s²) and drag (1/s). */
   rise?: number;
@@ -131,8 +150,6 @@ export interface PuffOpts {
 }
 
 const WHITE = new THREE.Color(1, 1, 1);
-/** A tint this bright in every channel marks white water (see Billows.water). */
-const WHITE_WATER = 1.6;
 
 export class Billows {
   readonly mesh: THREE.Mesh;
@@ -182,9 +199,11 @@ export class Billows {
         uSunCol: { value: new THREE.Color(1.25, 1.0, 0.74) },
         uShadeCol: { value: new THREE.Color(0.36, 0.27, 0.21) },
         uBack: { value: 0 },
+        uFig: { value: new THREE.Vector4(0, 0, 0.1, 0.2) },
+        uFigK: { value: new THREE.Vector2(0, 0) },
       },
     ]);
-    this.uniforms.uNoise!.value = noiseTexture();
+    this.uniforms.uNoise!.value = dustNoise();
     const mat = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, fog: true });
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;
@@ -196,25 +215,19 @@ export class Billows {
     return this.n;
   }
 
-  private static tmp = new THREE.Vector3();
-
   /**
-   * Anim round 7: where white water goes (fxSplash). A puff tinted brighter than white in every channel
-   * (WHITE_WATER and up: the splash's crown, skirt and column) is water thrown up, not a cloud: drawn as
-   * these lumpy, self-shadowed sprites it read as separate cotton blobs on the closest phone shots.
+   * FX round 9: the figure on screen (NDC centre, NDC half-size), his distance from the lens (m) and how much
+   * dust in front of him thins over him (0..1; see the vertex shader).
    */
-  water: Splash | null = null;
+  setFigure(x: number, y: number, hw: number, hh: number, depth: number, k: number): void {
+    (this.uniforms.uFig!.value as THREE.Vector4).set(x, y, hw, hh);
+    (this.uniforms.uFigK!.value as THREE.Vector2).set(depth, k);
+  }
+
+  private static tmp = new THREE.Vector3();
 
   puff(at: THREE.Vector3, o: PuffOpts): void {
     const tint = o.tint ?? WHITE;
-    if (this.water && Math.min(tint.r, tint.g, tint.b) >= WHITE_WATER) {
-      const v = o.vel ?? Billows.tmp.set(0, 0, 0);
-      const r = Math.random;
-      const j = o.jitter * 0.5;
-      for (let k = 0; k < Math.max(1, Math.round(o.count)); k++)
-        this.water.fromPuff(at.x + (r() - 0.5) * o.spread, at.y, at.z + (r() - 0.5) * o.spread, v.x + (r() - 0.5) * 2 * j, v.y + (r() - 0.3) * j, v.z + (r() - 0.5) * 2 * j, o.size[0] * (0.85 + r() * 0.3), o.size[1] * (0.85 + r() * 0.3), o.life, o.alpha, o.rise ?? 0.25, o.drag ?? 1.6, o.floor ?? at.y);
-      return;
-    }
     const n = Math.max(o.count > 0 ? 1 : 0, Math.round(o.count * this.scale));
     for (let k = 0; k < n; k++) {
       if (this.n >= Math.min(this.cap, this.budget)) this.kill(this.oldest());

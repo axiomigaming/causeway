@@ -21,7 +21,8 @@ const SPARK_VERT = /* glsl */ `
     float tw = 0.55 + 0.45 * sin(uTime * (9.0 + aSeed * 7.0) + aSeed * 40.0);
     vA = aAlpha * tw;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    gl_PointSize = aSize * uScale / max(-mv.z, 0.1) * (0.7 + 0.5 * tw);
+    // (Never larger than ~5 % of the frame's height: a glint thrown up past the lens filled a corner.)
+    gl_PointSize = min(aSize * uScale / max(-mv.z, 0.1), uScale * 0.06) * (0.7 + 0.5 * tw);
     gl_Position = projectionMatrix * mv;
   }`;
 
@@ -31,16 +32,21 @@ const SPARK_FRAG = /* glsl */ `
   void main() {
     vec2 c = gl_PointCoord - 0.5;
     float r = length(c) * 2.0;
-    // A hot core with a four-point star.
-    float core = smoothstep(1.0, 0.0, r);
-    core *= core * core;
-    float star = max(0.0, 1.0 - abs(c.x) * 14.0) * max(0.0, 1.0 - abs(c.y) * 2.2) + max(0.0, 1.0 - abs(c.y) * 14.0) * max(0.0, 1.0 - abs(c.x) * 2.2);
-    float a = (core + star * 0.6) * vA;
+    // A small hot core in a faint glow, and a four-point star. (FX round 9: its arms are soft across and taper to
+    // nothing well inside the sprite. As lines of even width to its edge they read as hard cut-out crosses.)
+    float core = 1.0 - smoothstep(0.0, 0.42, r);
+    core *= core;
+    float glow = exp(-r * r * 7.0) * (1.0 - smoothstep(0.7, 1.0, r)) * 0.16;
+    vec2 q = abs(c);
+    vec2 tip = 1.0 - smoothstep(0.0, 0.47, q.yx);
+    vec2 arm = exp(-q * q * mix(vec2(1800.0), vec2(700.0), tip)) * tip * tip;
+    float a = (core + glow + (arm.x + arm.y) * 0.7) * vA;
     gl_FragColor = vec4(vCol * a, 1.0);
   }`;
 
 const GOLD = new THREE.Color(1.0, 0.72, 0.28).multiplyScalar(2.6);
-const JADE = new THREE.Color(0.32, 1.0, 0.62).multiplyScalar(1.9);
+// (FX round 9: a paler jade: the saturated green read as a game pickup, not light.)
+const JADE = new THREE.Color(0.5, 1.0, 0.72).multiplyScalar(1.6);
 
 export class Sparkles {
   readonly points: THREE.Points;
@@ -246,9 +252,10 @@ const POOL_FRAG = /* glsl */ `
   void main() {
     float r = length(vUv - 0.5) * 2.0;
     float glow = exp(-r * r * 3.0) * (0.85 + 0.15 * sin(uTime * 2.0));
-    float ring = exp(-pow((r - 0.78 - 0.04 * sin(uTime * 1.3)) / 0.05, 2.0)) * 0.5;
+    // (FX round 9: the ring wider and fainter: a thin bright line, it was drawn on the floor round him.)
+    float ring = exp(-pow((r - 0.76 - 0.04 * sin(uTime * 1.3)) / 0.1, 2.0)) * 0.28;
     float a = (glow + ring) * smoothstep(1.0, 0.9, r) * uLevel;
-    gl_FragColor = vec4(vec3(1.0, 0.74, 0.36) * a, 1.0);
+    gl_FragColor = vec4(vec3(1.0, 0.8, 0.48) * a * 4.6, 1.0);
   }`;
 
 /** A warm pool of light on the ground under the runner: safe footing. */
@@ -266,7 +273,12 @@ export class LightPool {
       fragmentShader: POOL_FRAG,
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      // FX round 9: light on the floor brightens the floor (floor × (1 + light)). Added flat it was a milky
+      // veil over the stone, its joints washed out.
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.DstColorFactor,
+      blendDst: THREE.OneFactor,
       polygonOffset: true,
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -3,
