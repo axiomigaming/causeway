@@ -286,7 +286,6 @@ def configure(rig):
     global R_PAW
     R_PAW = _reach(math.radians(5))
     _HCACHE.clear()
-    _VCACHE.clear()
     _CYC.clear()
     print(f"  anim rig rest angles: thigh {math.degrees(THIGH0):+.1f}° knee {math.degrees(K0):+.1f}° shin {math.degrees(A0):+.1f}°", flush=True)
     print(f"  anim rig: thigh {LT:.3f} shin {LS:.3f} hip {HIP_Z:.3f} ±{HIP_W:.3f}  sole {[(round(a, 3), round(b, 3)) for a, b in SOLE]}", flush=True)
@@ -303,34 +302,35 @@ G_ACC = 9.81
 #   swing   (swing fraction, thigh from vertical forward +, knee flexion, ankle) keys between toe-off and strike
 #   hp/hp_a pelvis anterior tilt and its wobble; hyaw/hroll pelvis rotation and drop amplitudes
 #   lean    trunk lean over the pelvis; chest: shoulder counter-rotation (× the pelvis's); head_down: gaze
+#   flex, lag    the trunk's give as each stance loads (rad), and how far the shoulders trail the pelvis (cycles)
 #   arm_f/arm_b  upper arm forward / back of the trunk at the peaks; el_f/el_b the elbow there
 RUN = dict(
-    v=6.6, ts=0.223, D=0.8, xtd=0.2, frames=96,
-    knee=(0.5, 0.92, 0.42),
-    af=[(0.0, 0.06), (0.15, 0.0), (0.4, -0.06), (0.7, -0.36), (1.0, -0.82)],
-    swing=[(0.13, -0.3, 0.9, 0.45), (0.35, 0.2, 1.9, 0.2), (0.57, 0.76, 1.6, -0.08),
-           (0.7, 0.84, 1.2, -0.18), (0.86, 0.62, 1.0, -0.14)],
-    hp=0.16, hp_a=0.03, hyaw=0.12, hroll=0.075, lean=0.14, chest=1.15, head_down=0.12,
-    arm_f=0.6, arm_b=-1.05, el_f=1.85, el_b=1.1, arm_out=0.16, curl=0.9, sway=0.012,
+    v=6.6, ts=0.223, D=0.8, xtd=0.15, frames=96,
+    knee=(0.5, 0.98, 0.2),
+    af=[(0.0, 0.06), (0.15, 0.0), (0.4, -0.06), (0.7, -0.4), (1.0, -0.95)],
+    swing=[(0.13, -0.3, 0.9, 0.45), (0.35, 0.2, 1.9, 0.2), (0.57, 0.86, 1.68, -0.08),
+           (0.7, 0.96, 1.28, -0.18), (0.86, 0.6, 1.02, -0.14)],
+    hp=0.18, hp_a=0.04, hyaw=0.14, hroll=0.09, lean=0.31, chest=1.2, head_down=0.12, flex=0.055, lag=0.05,
+    arm_f=0.72, arm_b=-1.15, el_f=2.0, el_b=0.95, arm_out=0.17, curl=0.65, sway=0.012,
 )
 SPRINT = dict(
-    v=9.0, ts=0.193, D=0.8, xtd=0.17, frames=96, thigh_harm=4, sig_swing=12.0,
-    knee=(0.48, 0.84, 0.45),
-    af=[(0.0, -0.15), (0.3, -0.08), (0.5, -0.22), (0.75, -0.5), (1.0, -0.84)],
+    v=9.0, ts=0.193, D=0.8, xtd=0.15, frames=96, thigh_harm=4, sig_swing=12.0,
+    knee=(0.5, 0.95, 0.2),
+    af=[(0.0, -0.15), (0.3, -0.08), (0.5, -0.22), (0.75, -0.54), (1.0, -0.97)],
     swing=[(0.13, -0.3, 0.98, 0.5), (0.37, 0.3, 2.25, 0.15), (0.56, 1.0, 1.95, -0.12),
-           (0.67, 1.12, 1.45, -0.2), (0.85, 0.82, 1.2, -0.15)],
-    hp=0.19, hp_a=0.03, hyaw=0.14, hroll=0.07, lean=0.2, chest=1.25, head_down=0.1,
-    arm_f=1.0, arm_b=-1.25, el_f=2.0, el_b=0.85, arm_out=0.15, curl=1.0, sway=0.01,
+           (0.67, 1.12, 1.45, -0.2), (0.85, 0.76, 1.22, -0.15)],
+    hp=0.2, hp_a=0.04, hyaw=0.155, hroll=0.085, lean=0.38, chest=1.25, head_down=0.1, flex=0.05, lag=0.045,
+    arm_f=1.0, arm_b=-1.25, el_f=2.05, el_b=0.75, arm_out=0.15, curl=0.8, sway=0.01,
 )
 # The desperate all-out run of the top tiers: a longer reach, higher knees, a harder pump, more lean.
 DASH = dict(
-    v=12.0, ts=0.165, D=0.8, xtd=0.17, frames=96,
-    knee=(0.46, 0.8, 0.45),
-    af=[(0.0, -0.2), (0.3, -0.11), (0.5, -0.26), (0.75, -0.55), (1.0, -0.86)],
+    v=12.0, ts=0.165, D=0.8, xtd=0.15, frames=96,
+    knee=(0.5, 0.92, 0.2),
+    af=[(0.0, -0.2), (0.3, -0.11), (0.5, -0.26), (0.75, -0.59), (1.0, -0.98)],
     swing=[(0.13, -0.28, 1.0, 0.5), (0.38, 0.38, 2.35, 0.15), (0.56, 1.12, 2.05, -0.12),
-           (0.66, 1.25, 1.55, -0.22), (0.85, 0.9, 1.25, -0.15)],
-    hp=0.21, hp_a=0.03, hyaw=0.16, hroll=0.065, lean=0.27, chest=1.3, head_down=0.13,
-    arm_f=1.15, arm_b=-1.35, el_f=2.05, el_b=0.75, arm_out=0.15, curl=1.1, sway=0.009,
+           (0.66, 1.25, 1.55, -0.22), (0.85, 0.84, 1.28, -0.15)],
+    hp=0.22, hp_a=0.04, hyaw=0.17, hroll=0.075, lean=0.46, chest=1.3, head_down=0.13, flex=0.045, lag=0.04,
+    arm_f=1.15, arm_b=-1.35, el_f=2.1, el_b=0.68, arm_out=0.15, curl=0.95, sway=0.009,
 )
 
 
@@ -474,24 +474,12 @@ def _cycle_time(G):
     return 1.0 / min(2.8, max(1.2, cad))
 
 
-_VCACHE = {}
-
-
-def _stance_knee(G, u):
-    """The stance knee through the contact (u = 0 strike … 1 toe-off): a smooth spring — it gives through the
-    first half to its deepest at MID_U and straightens to the push-off. The hips' height follows from it."""
-    ktd, kmid, kto = G["knee"]
-    keys = [(0.0, ktd), (0.2, ktd + 0.55 * (kmid - ktd)), (MID_U, kmid), (0.72, kto + 0.55 * (kmid - kto)), (1.0, kto)]
-    return _pw(keys, u)
-
-
 def _vertical(G, loc):
     """Hip-joint height at step phase loc ∈ [0, 0.5): a bounce. Flight is ballistic from toe-off to the
-    strike. Through the stance the hips sit at the height that bends the planted leg's knee to the stance
-    spring's curve (_stance_knee): solved from the knee, so the give spreads over the first half of the
-    contact. (Following a dip in height, most of the knee's give fell in the first fifth of the contact —
-    the foot sweeping in under the hips — a ~27°/frame knee step at every strike, a pop in any move that
-    joins the stride there.)"""
+    strike. The stance is a spring between the two: it takes over the fall at the flight's own speed, sinks
+    to the height of the deepest knee and drives up to the speed the next flight leaves at, so the whole
+    curve is smooth and the weight reads. (Solved from a knee curve instead, the hips fell 4-5 cm in the
+    first third of the contact, rose, and sank again behind the push-off: a stab and a bump each step.)"""
     htd, hmid, hto = _heights(G)
     T = _cycle_time(G)
     ts = G["ts"]
@@ -502,11 +490,15 @@ def _vertical(G, loc):
     if loc >= ts:
         tau = (loc - ts) * T
         return hto + vto * tau - g * tau * tau / 2
+    ds, vtd = ts * T, vto - g * tf
+
+    def spring(u):
+        return ((2 * u ** 3 - 3 * u * u + 1) * htd + (u ** 3 - 2 * u * u + u) * ds * vtd
+                + (3 * u * u - 2 * u ** 3) * hto + (u ** 3 - u * u) * ds * vto)
+
     u = loc / ts
-    ck = (G["D"], G["xtd"], G["knee"], tuple(G["af"]), round(u, 5))
-    if ck not in _VCACHE:
-        _VCACHE[ck] = _height_for(G, u, _stance_knee(G, u))
-    return _VCACHE[ck]
+    give = min(0.0, hmid - spring(MID_U)) / (MID_U * (1 - MID_U)) ** 2
+    return spring(u) + give * (u * (1 - u)) ** 2
 
 
 def _pelvis(ph, G):
@@ -581,7 +573,9 @@ def _swing_leg(s, ph, t, G):
     m1[2] *= 0.5  # the ankle comes into the strike already turning, at half the stance's rate (at none, it turned all at once on the stone)
     m0[2] *= 0.3  # the push-off's plantarflexion eases off as the foot leaves the stone (in full it flicked on ~38° in a frame)
     m1[1] *= 0.3
-    pts = [(0.0, list(a0), m0)] + [(k[0], list(k[1:]), None) for k in G["swing"]] + [(1.0, list(a1), m1)]
+    # (A right-footed man: the right knee drives ~4 % higher, the left a little less. The strikes are the same.)
+    side = 1.035 if s == "R" else 0.965
+    pts = [(0.0, list(a0), m0)] + [(k[0], [k[1] * side, k[2] * (0.5 + 0.5 * side), k[3]], None) for k in G["swing"]] + [(1.0, list(a1), m1)]
     u = (t - ts) / sw
     at, knee, ankle = _hermite(pts, u)
     if u > STRIKE_U0:
@@ -637,25 +631,34 @@ def _leg_state(s, ph, G):
 
 
 def _arm_pose(P, m, t, G, k):
-    """Arm m pumping in counter-phase with the opposite leg, whose own phase is t."""
+    """Arm m pumping in counter-phase with the opposite leg, whose own phase is t. (Anim round 9: worked from
+    the shoulder down, each joint after the one before it: the girdle carries the shoulder forward and back,
+    the upper arm follows, the elbow opens late in the drive back and closes late coming through, and the hand
+    trails the forearm, loose. In step with one another they moved as one bent stick.)"""
     tw = 2 * math.pi
     # Forward peak with the opposite thigh's (its knee drive, at the other foot's toe-off); the drive back
     # is a little quicker than the swing through (a 2nd harmonic skews it).
-    peak = G["ts"] + 0.5
-    a = math.cos(tw * (t - peak)) + 0.12 * math.sin(2 * tw * (t - peak))
-    a = max(-1.0, min(1.0, a / 1.03))
+    # (Not a mirror: the left arm swings a little less and later, its elbow kept more closed.)
+    left = m == "L"
+    peak = G["ts"] + 0.5 + (0.012 if left else 0.0)
+
+    def swing(d):
+        a_ = math.cos(tw * (t - peak - d)) + 0.12 * math.sin(2 * tw * (t - peak - d))
+        return max(-1.0, min(1.0, a_ / 1.03))
+    a = swing(0.0)
     mid = 0.5 * (G["arm_f"] + G["arm_b"])
-    amp = 0.5 * (G["arm_f"] - G["arm_b"])
-    asym = 1.0 if m == "R" else 0.95  # the right arm pumps a touch bigger: not a mirror
-    fwd = mid + amp * a * asym
-    # The elbow closes coming forward and opens as the arm drives back past the hip (lagging the swing).
-    e = math.cos(tw * (t - peak - 0.04))
-    elbow = 0.5 * (G["el_f"] + G["el_b"]) + 0.5 * (G["el_f"] - G["el_b"]) * e
+    amp = 0.5 * (G["arm_f"] - G["arm_b"]) * (0.92 if left else 1.0)
+    fwd = mid + amp * a
+    e = math.cos(tw * (t - peak - 0.07)) + 0.18 * math.cos(2 * tw * (t - peak - 0.07))
+    e = max(-1.0, min(1.0, e / 1.02))
+    elbow = 0.5 * (G["el_f"] + G["el_b"]) + 0.5 * (G["el_f"] - G["el_b"]) * e + (0.1 if left else 0.0)
     # In front the hand comes toward the midline (not across it); behind, the elbow flares out a little.
-    out = G["arm_out"] + 0.15 * max(0.0, -a) - 0.04 * max(0.0, a) + (0.0 if m == "R" else 0.015)
-    flop = math.sin(tw * (t - peak - 0.1))
-    arm(P, m, fwd=fwd, elbow=elbow, out=out, wrist=0.06 + 0.1 * flop * k, twist=0.12 * a * k,
-        curl=G["curl"] + 0.08 * e * k, prot=0.16 * a * k, shrug=(0.02 + 0.05 * max(0.0, a)) * k)
+    out = G["arm_out"] + 0.17 * max(0.0, -a) - 0.05 * max(0.0, a) + (0.02 if left else 0.0)
+    # The hand trails: bent back as the forearm comes through, falling forward as it is driven down and back.
+    va = (swing(0.12 - 0.02) - swing(0.12 + 0.02)) / (0.04 * tw)
+    girdle = swing(-0.03)
+    arm(P, m, fwd=fwd, elbow=elbow, out=out, wrist=0.05 - 0.24 * va * k, twist=0.16 * a * k,
+        curl=G["curl"] + 0.12 * e * k, prot=0.22 * girdle * k, shrug=(0.03 + 0.06 * max(0.0, girdle)) * k)
 
 
 def _gait(ph, G, k=1.0):
@@ -679,13 +682,23 @@ def _gait(ph, G, k=1.0):
         P[f"foot.{s}"] = (-(ankle - A0), 0, 0)
         P[f"toe.{s}"] = (toe, 0, 0)
         _arm_pose(P, mirror(s), t, G, k)
-    # Trunk: a steady lean with a little flex as each stance loads; the shoulders counter-rotate; the
-    # head keeps a level gaze through the bob, the tilt and the twist.
-    load = math.exp(-(((ph % 0.5) - MID_U * ts) / (0.5 * ts + 0.03)) ** 2)
-    lean = G["lean"] * (0.4 + 0.6 * k) + 0.02 * k * load
-    look = hp + lean - G["head_down"] - 0.02 * k * load
-    torso(P, lean=lean, look=look, yaw=-G["chest"] * hy, roll=-roll * 0.7, hp=hp, hyaw=hy, hroll=roll,
-          head_yaw=0.0, head_roll=-roll * 0.15)
+    # Trunk (anim round 9): the pelvis leads and the shoulders answer it a moment later, turning against it and
+    # tilting the other way; the spine gives as each stance loads, after the knee has, and lifts in the push;
+    # the head rides on top, level, but on a neck: it dips and turns with the chest a little, later still.
+    # (All on the pelvis's own instant the back moved as a board, and the head as if on a rail.)
+    lag = G["lag"]
+
+    def loaded(d):
+        x = ((ph - d) % 0.5) - MID_U * ts
+        return math.exp(-(x / (0.5 * ts + 0.04)) ** 2)
+    flex = G["flex"] * k * (loaded(0.045) - 0.4)
+    lean = G["lean"] * (0.4 + 0.6 * k) + flex
+    chest_yaw = -G["chest"] * _pelvis(ph - lag, G)[0] + 0.02 * k
+    late = -G["chest"] * _pelvis(ph - 2.2 * lag, G)[0]
+    tilt = -0.95 * _pelvis(ph - lag, G)[1] - 0.012 * k
+    look = hp + lean - G["head_down"] - 0.15 * G["flex"] * k * (loaded(0.06) - 0.4)
+    torso(P, lean=lean, look=look, yaw=chest_yaw, roll=tilt, hp=hp, hyaw=hy, hroll=roll,
+          head_yaw=0.12 * late, head_roll=0.14 * tilt + 0.012 * k)
     # The body sways a little over each stance foot.
     x = G["sway"] * math.cos(tw * (ph - ts * 0.5))
     return P, x, H - HIP_Z
@@ -1251,7 +1264,7 @@ def build(rig):
     # strike 3-15 cm, the left 20-23 cm a frame. Each stance is solved on the floor (plant_legs) against
     # that launch, the ball held where it struck (the push foot's heel rising off it as keyed).
     plant_legs(SF, (("L", 1, 8), ("R", 1, 4), ("R", 12, 15), ("L", 19, 23), ("R", 28, 32)), start_disp)
-    clear_feet(SF, {("L", 17): 0.07, ("L", 18): 0.025, ("R", 10): 0.12, ("R", 11): 0.05, ("R", 27): 0.045})
+    clear_feet(SF, {("L", 17): 0.07, ("L", 18): 0.025, ("R", 10): 0.12, ("R", 11): 0.05})
     for fr in sorted(SF):
         P, z, x = SF[fr]
         key(fr, P, z=z, x=x)
