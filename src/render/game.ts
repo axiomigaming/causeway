@@ -17,7 +17,7 @@ import { CRASH_CLIPS, crashStaging, escapeStaging, intensityOf, nextBeat, progre
 import { Runner, setRunnerLight, type RunnerAnim } from '../world/runner';
 import { isLand, PATH_HALF } from '../world/sections';
 import { Track, isUnderWay, type TileSlot } from '../world/track';
-import type { Look } from '../world/look';
+import { HEMI_REF, type Look } from '../world/look';
 import { WATER_Y, Water } from '../world/water';
 import { foliageUniforms } from '../world/foliage';
 import { Ambient } from './ambient';
@@ -526,7 +526,7 @@ export class Game {
     this.sunDisc.visible = (L.sunDisc ?? 1) > 0;
     this.sun.shadow.intensity = L.shadow ?? 1;
     causticUniforms.uRainWet.value = L.wet ?? 0;
-    this.post.lookExposure = L.name === 'storm' ? 1.14 : 1;
+    this.post.lookExposure = L.exposure ?? 1;
   }
 
   private moodSun = new THREE.Color();
@@ -563,7 +563,8 @@ export class Game {
     this.moodSun.setHex(L.sun);
     if (!storm) this.moodSun.lerp(DUSK_SUN, 0.55 * d);
     this.sun.color.copy(this.moodSun);
-    this.sun.intensity = L.sunI * (1 - (storm ? 0.3 : 0.38) * d);
+    this.sun.intensity = L.sunI * (1 - (storm ? 0.62 : 0.38) * d);
+    this.sun.shadow.intensity = (L.shadow ?? 1) * (storm ? 1 - 0.45 * d : 1);
     this.fill.intensity = this.fillBase = L.fillI * (1 - 0.3 * d);
     // Sky and haze: darker, bruised slate; thicker air.
     const t = L.skyTint ?? [1, 1, 1];
@@ -613,7 +614,7 @@ export class Game {
       const y = lumOf(c);
       return out.setRGB(y + (c.r - y) * 0.5, y + (c.g - y) * 0.5, y + (c.b - y) * 0.5).multiplyScalar(scale);
     };
-    const kHemi = this.hemi.intensity / 0.4;
+    const kHemi = this.hemi.intensity / HEMI_REF;
     // (FX round 9: in a fall's end shot the figure takes a little more of the sky's lift: see endFill.)
     soft(this.hemi.color, this.liftSky, RUNNER_SKY_SCALE * (1 + END_FIGURE_LIFT * this.endFill));
     soft(this.hemi.groundColor, this.liftGround, RUNNER_GROUND_SCALE);
