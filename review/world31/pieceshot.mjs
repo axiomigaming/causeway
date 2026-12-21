@@ -70,6 +70,8 @@ await page.evaluate(async ({ FORCE, KIND }) => {
   window.__THREE = await import('/node_modules/three/build/three.module.js');
 }, { FORCE, KIND });
 
+// --pick x,y;x,y (0..1 of the frame): every mesh under each point, nearest first.
+const PICK = arg('pick', '').split(';').filter(Boolean).map((p) => p.split(',').map(Number));
 const DS = arg('ds', '0').split(',').map(Number);
 for (let f = 0; f < 6 * FPS && DS.length; f++) {
   const r = await page.evaluate(({ fps, next }) => {
@@ -86,6 +88,19 @@ for (let f = 0; f < 6 * FPS && DS.length; f++) {
   await page.waitForTimeout(100);
   writeFileSync(`${STILLS || '.'}/${KIND}-${VIEW}-w${W}-${Q}${TAG}-ds${d}.png`, await page.screenshot({ type: 'png', timeout: 900000 }));
   console.log(JSON.stringify({ d, ...r }));
+  if (PICK.length)
+    for (const l of await page.evaluate((pts) => {
+      const g = window.__game;
+      const THREE = window.__THREE;
+      const rc = new THREE.Raycaster();
+      window.__secs = g.track.sections.map((q) => `${q.type}@${(q.s0 ?? q.seg?.s0 ?? 0).toFixed?.(0)}`);
+      return pts.map(([x, y]) => {
+        rc.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), g.rig.camera);
+        const f = g.track.path.sample(g.s);
+        return rc.intersectObject(g.scene, true).slice(0, 5).map((h) => `${h.object.name}|${h.object.material?.name || h.object.material?.type}@${h.distance.toFixed(1)} y${(h.point.y - f.pos.y).toFixed(2)} x${h.point.clone().sub(f.pos).dot(f.right ?? new THREE.Vector3(Math.cos(f.yaw), 0, -Math.sin(f.yaw))).toFixed(2)} s${(g.s + h.point.clone().sub(f.pos).dot(new THREE.Vector3(-Math.sin(f.yaw), 0, -Math.cos(f.yaw)))).toFixed(1)}${h.object.visible ? '' : ' hidden'}`).join('  ');
+      });
+    }, PICK)) console.log(l);
+  if (PICK.length) console.log((await page.evaluate(() => window.__secs)).join(' '));
 }
 console.log(JSON.stringify(errors));
 await browser.close();
