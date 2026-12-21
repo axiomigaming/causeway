@@ -54,7 +54,7 @@ export class Particles {
       transparent: true,
       depthWrite: false,
       fog: true,
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uScale: { value: 600 }, uLight: { value: 1.4 }, uNoise: { value: null } }]),
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uScale: { value: 600 }, uLight: { value: 1.1 }, uNoise: { value: null } }]),
       vertexShader: /* glsl */ `
         #include <fog_pars_vertex>
         attribute float aSize; attribute float aAlpha; attribute float aSeed; attribute vec3 color;

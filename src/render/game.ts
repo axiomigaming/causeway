@@ -115,9 +115,10 @@ const LEDGE_SHAFT_LATE = 2;
 /** Fill light in the undercroft: the stone's albedo added as emission (out of the sun down there,
  *  the masonry, the floor and his body ran together brown on brown). (World round 29: the bounce of
  *  the sun shaft off the floor and walls, stronger — the desktop end shot in a dark stone world was
- *  murky.) (FX round 9: 0.65 → 0.42. Laid on evenly, it washed every joint and edge out of the trough: a
- *  flat, hazy pink the figure sank into. The staging fill, which has a direction, does the rest: see Game.endFill.) */
-const LEDGE_FILL = 0.42;
+ *  murky.) (FX round 9: 0.65 → 0.06. Laid on evenly, it washed every joint and edge out of the trough: a
+ *  flat, hazy pink the figure sank into. The open sky lights the shade now, and the staging fill, which has a
+ *  direction, does the rest: see Game.endFill.) */
+const LEDGE_FILL = 0.06;
 /**
  * FX round 9: the strength of the water's own splash (its rings and churned core, src/world/water.ts) where a
  * body goes in. At 1.2 its core — a white disc with a dark eye in its noise — was the bright "donut" / "8" on the
@@ -131,8 +132,8 @@ const BODY_RIPPLE = 0.5;
  */
 const END_FILL: Record<string, number> = { ledge: 1, pillar: 1, trip: 0.6, rockfall: 0.5, gate: 0.5, default: 0.4 };
 /** How far the end-shot fill comes up at full strength (× the world's fill), and the figure's extra sky lift. */
-const END_FILL_GAIN = 1.6;
-const END_FIGURE_LIFT = 0.5;
+const END_FILL_GAIN = 1.3;
+const END_FIGURE_LIFT = 0.35;
 /**
  * Crash round 6, the trip: the hooked drum rolls after him and comes to rest across his calves at
  * fall_trip's clip time TRIP_PIN_T (s), TRIP_PIN_AT m beyond where the clip starts (the calves'
@@ -1073,16 +1074,18 @@ export class Game {
           float moss = smoothstep(0.5, 0.66, diffuseColor.g / max(diffuseColor.r, 1e-3));
           // (The masonry's damp lower course is a dark green-black speckle: that goes to the
           // stone's mean colour, darkened a little, rather than to its own near-black.)
-          vec3 stoneMean = vec3(0.26, 0.165, 0.11);
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(lum * vec3(1.45, 0.92, 0.62), stoneMean * 0.8, smoothstep(0.12, 0.03, lum)), moss * 0.9);
+          // (FX round 9: the stone's hue as the worlds' own now is, a grey tan. At 1.45 : 0.92 : 0.62 the pier and
+          // the undercroft stood out salmon pink against it. The undercroft a step darker, so he reads on it.)
+          vec3 stoneMean = vec3(0.225, 0.175, 0.134);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(lum * vec3(1.24, 0.97, 0.74), stoneMean * 0.8, smoothstep(0.12, 0.03, lum)), moss * 0.9);
           // And the atlas's low-frequency mottling at half its contrast (grey blotches at 2-3 m):
           // brightness drawn halfway toward the stone's mean; the carving stays in the normals.
           float l2 = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-          diffuseColor.rgb *= mix(1.0, 0.2 / max(l2, 0.02), 0.5);
+          diffuseColor.rgb *= mix(1.0, ${fill ? '0.14' : '0.19'} / max(l2, 0.02), 0.5);
           // And the atlas's small painted leaves (red and green flecks: confetti at 2-3 m) go to
           // the stone's own hue.
           float l3 = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-          diffuseColor.rgb = mix(diffuseColor.rgb, l3 * vec3(1.45, 0.92, 0.62), 0.55);
+          diffuseColor.rgb = mix(diffuseColor.rgb, l3 * vec3(1.24, 0.97, 0.74), 0.55);
         }
         #include <roughnessmap_fragment>`,
       );
@@ -4681,7 +4684,7 @@ export class Game {
   private troughMat(kind: 'floor' | 'wall'): THREE.Material {
     let m = this.troughMats.get(kind);
     if (m) return m;
-    m = new THREE.MeshStandardMaterial({ color: kind === 'floor' ? 0x8a6a52 : 0x7a5e4a, roughness: 0.92, metalness: 0 });
+    m = new THREE.MeshStandardMaterial({ color: kind === 'floor' ? 0x6f6352 : 0x62574a, roughness: 0.92, metalness: 0 });
     // (The undercroft's fill: see LEDGE_FILL.)
     (m as THREE.MeshStandardMaterial).emissive.copy((m as THREE.MeshStandardMaterial).color).multiplyScalar(LEDGE_FILL);
     ensureDetailMap();

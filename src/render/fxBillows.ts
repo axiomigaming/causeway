@@ -196,8 +196,8 @@ export class Billows {
       {
         uNoise: { value: null },
         uSunView: { value: new THREE.Vector3(0, 0.3, -1) },
-        uSunCol: { value: new THREE.Color(1.25, 1.0, 0.74) },
-        uShadeCol: { value: new THREE.Color(0.36, 0.27, 0.21) },
+        uSunCol: { value: new THREE.Color(0.98, 0.8, 0.61) },
+        uShadeCol: { value: new THREE.Color(0.35, 0.28, 0.24) },
         uBack: { value: 0 },
         uFig: { value: new THREE.Vector4(0, 0, 0.1, 0.2) },
         uFigK: { value: new THREE.Vector2(0, 0) },
