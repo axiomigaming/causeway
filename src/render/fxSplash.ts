@@ -56,7 +56,7 @@ const VERT = /* glsl */ `
       float th = aA.x + aA.y * position.x;
       float v = mix(aB.y, aB.z, position.y);
       float wv = ringWave(th, aD.z);
-      float r = mix(aA.w, aA.z * (1.0 + 0.35 * wv), pow(v, 1.6));
+      float r = mix(aA.w * (1.0 + 0.7 * wv), aA.z * (1.0 + 0.35 * wv), pow(v, 1.6));
       float h = aB.x * (1.0 + wv) * v;
       vec2 dir = vec2(cos(th), sin(th));
       mvPosition = viewMatrix * vec4(aPos + vec3(dir.x * r, h, dir.y * r), 1.0);
@@ -166,7 +166,8 @@ const FRAG = /* glsl */ `
       float film = 0.1 * (1.0 - smoothstep(0.35, 0.95, v + (n - 0.5) * 0.5));
       a = max(cut * mix(0.7, 0.96, solid), film);
       // Its foot melts into the churned water it stands in.
-      a *= smoothstep(0.0, 0.16, vX.x);
+      // (Unevenly: at one height it left a clean dark circle inside the crown, seen from above.)
+      a *= smoothstep(-0.05, 0.12, vX.x + (n - 0.55) * 0.5 * solid);
       // (Broad streaks of shade run up it with the water: a wall of one white had no body.)
       float streak = texture2D(uNoise, vec2(vP.x * 1.3, vP.y * 0.35)).r - 0.5;
       col = mix(uShade * vec3(0.42, 0.72, 0.72), water(vLit, thick, (F - 0.55) * 0.55 + streak * 0.9), clamp(cut * 1.4, 0.0, 1.0));
@@ -177,7 +178,7 @@ const FRAG = /* glsl */ `
       // The edge is thrown out unevenly round the disc (read on a circle in the noise: no seam).
       float e = texture2D(uNoise, dir * 0.21 + vK.z * 3.7).r + 0.5 * texture2D(uNoise, dir * 0.55 + vK.z * 9.1).r - 0.75;
       float clump = texture2D(uNoise, vP * 0.33 + 0.11).r - 0.5;
-      float dens = vX.x + clump * 0.85 - pow(r * (1.0 - e * vX.y), 2.0) * (0.45 + 0.6 * vX.x);
+      float dens = vX.x + clump * 0.85 - pow(r * (1.0 - e * vX.y), 2.6) * (0.4 + 0.6 * vX.x);
       dens = min(dens, 1.15) * (1.0 - smoothstep(0.82, 1.0, r));
       float F = field(vP);
       // (Older foam is softer and thinner: cut as sharply as the fresh, its last webs stood white on the dark
@@ -332,8 +333,8 @@ export class Splash {
         uAspect: { value: 16 / 9 },
         uSunView: { value: new THREE.Vector3(0, 0.3, -1) },
         // White water in the light, and its shaded side (bluish: the water seen through it).
-        uLit: { value: new THREE.Color(1.0, 1.06, 1.05) },
-        uShade: { value: new THREE.Color(0.34, 0.46, 0.48) },
+        uLit: { value: new THREE.Color(0.78, 0.83, 0.83) },
+        uShade: { value: new THREE.Color(0.3, 0.42, 0.45) },
       },
     ]);
     this.uniforms.uNoise!.value = noiseTexture();

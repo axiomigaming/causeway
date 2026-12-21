@@ -44,9 +44,9 @@ const SPARK_FRAG = /* glsl */ `
     gl_FragColor = vec4(vCol * a, 1.0);
   }`;
 
-const GOLD = new THREE.Color(1.0, 0.72, 0.28).multiplyScalar(2.6);
+const GOLD = new THREE.Color(1.0, 0.72, 0.28).multiplyScalar(2.1);
 // (FX round 9: a paler jade: the saturated green read as a game pickup, not light.)
-const JADE = new THREE.Color(0.5, 1.0, 0.72).multiplyScalar(1.6);
+const JADE = new THREE.Color(0.5, 1.0, 0.72).multiplyScalar(1.3);
 
 export class Sparkles {
   readonly points: THREE.Points;
@@ -255,7 +255,7 @@ const POOL_FRAG = /* glsl */ `
     // (FX round 9: the ring wider and fainter: a thin bright line, it was drawn on the floor round him.)
     float ring = exp(-pow((r - 0.76 - 0.04 * sin(uTime * 1.3)) / 0.1, 2.0)) * 0.28;
     float a = (glow + ring) * smoothstep(1.0, 0.9, r) * uLevel;
-    gl_FragColor = vec4(vec3(1.0, 0.8, 0.48) * a * 4.6, 1.0);
+    gl_FragColor = vec4(vec3(1.0, 0.8, 0.48) * a * 2.6, 1.0);
   }`;
 
 /** A warm pool of light on the ground under the runner: safe footing. */
