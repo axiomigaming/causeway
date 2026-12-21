@@ -624,11 +624,11 @@ export function patchNearFade(m: THREE.Material): void {
 }
 
 /**
- * World round 30: a per-material dither-out (the jump log once he has cleared it, src/world/obstacles.ts).
- * The fragment survives where a screen-space dither is under `uLensKeep` (1: whole, 0: gone), so the
- * piece dissolves without sorting. The material shared by every piece keeps a constant 1 and pays one
- * uniform compare; a piece that fades draws with its own clone of the material (lensKeepClone), which
- * shares the program and carries its own uniform. Shadows (the depth material) are untouched.
+ * World rounds 30-31: a per-material fade-out (the jump log once he has cleared it, src/world/obstacles.ts).
+ * `uLensKeep` is the piece's opacity (1: whole, 0: gone). The material shared by every piece keeps a
+ * constant 1 and stays opaque; a piece that fades draws with a clone of its own (lensKeepClone), blended
+ * after the opaque scene and still writing depth, so it thins out evenly over what stands behind it.
+ * (Round 30 dissolved it by a screen-space dither: beside the lens every pixel of the speckle showed.)
  */
 const LENS_KEEP_ONE = { value: 1 };
 export function patchLensKeep(m: THREE.Material): void {
@@ -641,16 +641,21 @@ export function patchLensKeep(m: THREE.Material): void {
   sm.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
     prev?.call(this, shader, renderer);
     shader.uniforms.uLensKeep = (this.userData.lensKeep as { value: number } | undefined) ?? LENS_KEEP_ONE;
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLensKeep;').replace(
-      '#include <alphatest_fragment>',
-      `if (uLensKeep < 1.0) {
-        float lk = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        if (lk >= uLensKeep) discard;
-      }
-      #include <alphatest_fragment>`,
-    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uLensKeep;')
+      .replace('#include <alphatest_fragment>', 'if (uLensKeep < 0.02) discard;\n#include <alphatest_fragment>')
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a *= uLensKeep;')
+      // (Its shadow draws in as it fades, off its own shaded side too: there each face's own turn from the
+      // sun keeps it dark.)
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        #if NUM_DIR_LIGHTS > 0
+        if (uLensKeep < 1.0) reflectedLight.directDiffuse *= mix(smoothstep(0.0, 0.3, dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), directionalLights[0].direction)), 1.0, smoothstep(0.85, 1.0, uLensKeep));
+        #endif`,
+      );
   };
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|lens30`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|lens31`;
   sm.needsUpdate = true;
 }
 
@@ -660,7 +665,33 @@ export function lensKeepClone<T extends THREE.Material>(m: T): T {
   c.onBeforeCompile = m.onBeforeCompile;
   c.customProgramCacheKey = m.customProgramCacheKey;
   c.userData.lensKeep = { value: 1 };
+  // (Blended from the start, not only while it fades: switching would compile a program mid-run. At
+  // opacity 1 it draws as the opaque material does.)
+  c.transparent = true;
+  c.depthWrite = true;
+  // (Front faces alone: the open underside showed the trunk's sunlit inside through its fading front.)
+  c.side = THREE.FrontSide;
+  c.shadowSide = THREE.DoubleSide;
   return c;
+}
+
+/**
+ * The shadow of a piece that fades (its customDepthMaterial): the caster draws in with it, across the way
+ * it lies along (the frame's x) toward its foot on the slabs, so the shadow narrows from its far edge to
+ * nothing under the piece. (Thinned by a pattern in the map's texels instead, the weave showed on the
+ * slabs beside the lens.) `foot`: y and z of its line on the ground, in the mesh's frame.
+ */
+export function lensKeepDepth(keep: { value: number }, foot: THREE.Vector2): THREE.MeshDepthMaterial {
+  const d = new THREE.MeshDepthMaterial();
+  d.onBeforeCompile = (sh) => {
+    sh.uniforms.uLensKeep = keep;
+    sh.uniforms.uKeepFoot = { value: foot };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uLensKeep;\nuniform vec2 uKeepFoot;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.yz = mix(uKeepFoot, transformed.yz, uLensKeep);');
+  };
+  d.customProgramCacheKey = () => 'lens-keep-depth';
+  return d;
 }
 
 /**
