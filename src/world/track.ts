@@ -1285,7 +1285,7 @@ function stageKit(kit: Kit): void {
     const natural = key === 'rock' || key === 'cliff';
     const family = key === 'wood' ? 0 : natural ? 0.45 : 1;
     const vary = key === 'wood' ? 0 : natural ? 0.6 : 1;
-    if (m) patchWetStone(m, key !== 'floor', natural, detail, key === 'floor', key === 'floor', false, family, vary, key === 'stoneA' || key === 'stoneB');
+    if (m) patchWetStone(m, key !== 'floor', natural, detail, key === 'floor', key === 'floor', false, family, vary, key === 'stoneA' || key === 'stoneB' || key === 'glyph', key === 'glyph');
     // (World round 29: the cliff faces re-textured near the lens: see caustics.ts FRAG_CLIFF.)
     if (m && key === 'cliff') patchCliff(m);
     if (m && key === 'rock') patchRock(m);

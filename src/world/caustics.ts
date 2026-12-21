@@ -419,6 +419,16 @@ const FRAG_FAMILY = /* glsl */ `
   float wA = pdN(sp.xz * 0.23 + sp.y * vec2(0.17, -0.11));
   float wC = pdN(sp.xz * 0.9 - sp.y * 0.6 + 11.0);
   float wB = pdN(vec2((sp.x + sp.z) * 1.7, sp.y * 0.3) + 5.3);
+  #ifdef STONE_CALM
+  {
+    // World round 31: the carved stone's bake lays moss and bare stone in hard patches the size of a hand:
+    // across the broad face of a parapet two metres from the lens they read as camouflage, over its carving.
+    // Its dark and light drawn together about its middle tone, its green greyed.
+    float cl = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+    diffuseColor.rgb *= pow(0.085 / cl, 0.45);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.1, 1.0, 0.86), 0.4);
+  }
+  #endif
   float vary = uStoneVar * STONE_VAR;
   diffuseColor.rgb *= 1.0 + vary * ((wA - 0.5) * 0.38 + (wC - 0.5) * 0.16);
   diffuseColor.rgb *= 1.0 - vary * (1.0 - abs(vWetN.y)) * smoothstep(0.55, 0.82, wB) * smoothstep(0.3, 0.7, wA) * 0.3;
@@ -466,7 +476,7 @@ const FRAG_FAMILY = /* glsl */ `
 }`;
 
 /** Patch a standard material (once). Chains any existing onBeforeCompile. */
-export function patchWetStone(m: THREE.Material, caustics = true, moss = false, detail = 0, puddles = false, edges = false, far = false, family = 1, vary = 1, blocks = false): void {
+export function patchWetStone(m: THREE.Material, caustics = true, moss = false, detail = 0, puddles = false, edges = false, far = false, family = 1, vary = 1, blocks = false, calm = false): void {
   const sm = m as THREE.MeshStandardMaterial;
   if (!sm.isMeshStandardMaterial || sm.userData.wetStone) return;
   sm.userData.wetStone = true;
@@ -482,6 +492,7 @@ export function patchWetStone(m: THREE.Material, caustics = true, moss = false, 
       shader.vertexShader = '#define WET_EDGES\n' + shader.vertexShader;
       shader.fragmentShader = '#define WET_EDGES\n' + shader.fragmentShader;
     }
+    if (calm) shader.fragmentShader = '#define STONE_CALM\n' + shader.fragmentShader;
     if (blocks) {
       shader.vertexShader = '#define STONE_BLOCK\n' + shader.vertexShader;
       shader.fragmentShader = '#define STONE_BLOCK\n' + shader.fragmentShader;
@@ -499,7 +510,7 @@ export function patchWetStone(m: THREE.Material, caustics = true, moss = false, 
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAG_WET}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${caustics ? FRAG_CAUSTIC : ''}`);
   };
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet31${blocks ? 'b' : ''}${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet31${blocks ? 'b' : ''}${calm ? 'q' : ''}${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
   sm.needsUpdate = true;
 }
 

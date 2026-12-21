@@ -4,7 +4,7 @@ import type { Kit } from './assets';
 /**
  * World round 31: what the kit does not ship and a shader cannot know, read off its meshes once at
  * load and carried as one float a vertex each (no texture, no draw call):
- *  - `aBlock` on the masonry (stoneA, stoneB): which block a vertex belongs to, as a number in 0..1. The
+ *  - `aBlock` on the masonry (stoneA, stoneB, the carved glyph stone): which block a vertex belongs to, as a number in 0..1. The
  *    walls are built of separate blocks, so a block is a connected part of the mesh (welded across the
  *    atlas's seams). The stone's shader gives each its own tone and its own place in the detail scan
  *    (caustics.ts STONE_BLOCK): every block wore the same mottle at the same scale.
@@ -16,9 +16,9 @@ import type { Kit } from './assets';
 export function bakeVertices(kit: Kit): void {
   for (const [name, g] of kit.geo) {
     const key = kit.matOf.get(name);
-    if ((key === 'stoneA' || key === 'stoneB') && !g.getAttribute('aBlock')) {
+    if ((key === 'stoneA' || key === 'stoneB' || key === 'glyph') && !g.getAttribute('aBlock')) {
       g.setAttribute('aBlock', new THREE.BufferAttribute(blocksOf(g), 1));
-      feedCores(g, name.startsWith('facade_') ? 1.6 : 2.5);
+      if (key !== 'glyph') feedCores(g, name.startsWith('facade_') ? 1.6 : 2.5);
     }
     if (key === 'leaf' && !g.getAttribute('aDeep')) g.setAttribute('aDeep', new THREE.BufferAttribute(deepOf(g), 1));
   }
