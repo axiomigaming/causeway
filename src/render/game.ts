@@ -115,8 +115,9 @@ const LEDGE_SHAFT_LATE = 2;
 /** Fill light in the undercroft: the stone's albedo added as emission (out of the sun down there,
  *  the masonry, the floor and his body ran together brown on brown). (World round 29: the bounce of
  *  the sun shaft off the floor and walls, stronger — the desktop end shot in a dark stone world was
- *  murky.) */
-const LEDGE_FILL = 0.65;
+ *  murky.) (FX round 9: 0.65 → 0.42. Laid on evenly, it washed every joint and edge out of the trough: a
+ *  flat, hazy pink the figure sank into. The staging fill, which has a direction, does the rest: see Game.endFill.) */
+const LEDGE_FILL = 0.42;
 /**
  * FX round 9: the strength of the water's own splash (its rings and churned core, src/world/water.ts) where a
  * body goes in. At 1.2 its core — a white disc with a dark eye in its noise — was the bright "donut" / "8" on the
@@ -131,7 +132,7 @@ const BODY_RIPPLE = 0.5;
 const END_FILL: Record<string, number> = { ledge: 1, pillar: 1, trip: 0.6, rockfall: 0.5, gate: 0.5, default: 0.4 };
 /** How far the end-shot fill comes up at full strength (× the world's fill), and the figure's extra sky lift. */
 const END_FILL_GAIN = 1.6;
-const END_FIGURE_LIFT = 0.3;
+const END_FIGURE_LIFT = 0.5;
 /**
  * Crash round 6, the trip: the hooked drum rolls after him and comes to rest across his calves at
  * fall_trip's clip time TRIP_PIN_T (s), TRIP_PIN_AT m beyond where the clip starts (the calves'
@@ -3813,7 +3814,8 @@ export class Game {
   private tmpChest = new THREE.Vector3(); // perf
   private tmpScreen = new THREE.Vector2(); // perf
   /**
-   * FX round 9: the fall's end-shot staging light, 0..1 (eased in with the result card). The world's fill (a
+   * FX round 9: the fall's end-shot staging light, 0..1 (two thirds of it from the moment it goes wrong — the
+   * loss itself was the darkest, hardest frame to read — and all of it with the result card). The world's fill (a
    * shadowless directional light, weak beside the sun) swings round from opposite the sun to over the lens's
    * shoulder and comes up, so what the lens sees of the figure and the prop that brought him down — the ledge's
    * trough walls and slabs, the toppled pier — reads out of the shade without moving anything; the figure
@@ -3857,7 +3859,7 @@ export class Game {
   }
   private endFillPos = new THREE.Vector3();
   private stageFill(rawDt: number, cam: THREE.PerspectiveCamera): void {
-    const want = this.stage === 'crash' ? (END_FILL[this.crashKind] ?? END_FILL.default!) * Math.min(1, this.rig.revealK * 1.4) : 0;
+    const want = this.stage === 'crash' ? (END_FILL[this.crashKind] ?? END_FILL.default!) * Math.max(0.65 * Math.min(1, this.stageT / 0.4), Math.min(1, this.rig.revealK * 1.4)) : 0;
     this.endFill += (want - this.endFill) * (1 - Math.exp(-rawDt * 2.2));
     this.fill.intensity = this.fillBase * (1 + END_FILL_GAIN * this.endFill);
     if (this.endFill < 1e-3) return;
@@ -4085,9 +4087,8 @@ export class Game {
     const dangerTarget = this.stage === 'run' ? Math.max(0, (P.heat - 0.35) / 0.65) * 0.55 : 0;
     this.fx.danger += (dangerTarget - this.fx.danger) * (1 - Math.exp(-dt * 2));
     // The fall's grade: cold, but capped so the runner and the hazard stay readable.
-    // (FX round 9: it eases a little once the card is up — the end shot is for reading what happened, and at full
-    // cold the desktop pier and ledge shots sank into a blue-grey murk.)
-    const coldTarget = this.stage === 'crash' ? Math.min(0.55, this.stageT * 0.6) * (1 - 0.3 * this.rig.revealK) : 0;
+    // (FX round 9: at 0.55 the frames of the loss itself were a grey murk; it keeps the mood at two thirds of that.)
+    const coldTarget = this.stage === 'crash' ? Math.min(0.36, this.stageT * 0.6) : 0;
     this.fx.cold += (coldTarget - this.fx.cold) * (1 - Math.exp(-rawDt * 3));
     if (this.rev) {
       if (this.worldT >= this.rev.impactAt) this.rev.t += rawDt;
@@ -4361,8 +4362,10 @@ export class Game {
     // close-in to swing off him — so once it is chosen the pan starts 0.8 s ahead of the card, and he
     // is beside it as it lands.)
     const ledgeHeld = this.stage === 'crash' && this.crashKind === 'ledge' && this.rig.pitChosen;
-    const lead = ledgeHeld ? 0.8 : 0.5;
-    this.rig.revealSoon = !!this.rev && (this.stage === 'cashout' || ledgeHeld) && ((this.worldT >= this.rev.impactAt && this.rev.t >= this.rev.after - lead) || this.stageT >= this.rev.cap - lead);
+    // (FX round 9: the pillar too. Its card came up square over him.)
+    const pierHeld = this.stage === 'crash' && this.crashKind === 'pillar' && this.rig.closeIn > 0;
+    const lead = ledgeHeld || pierHeld ? 0.8 : 0.5;
+    this.rig.revealSoon = !!this.rev && (this.stage === 'cashout' || ledgeHeld || pierHeld) && ((this.worldT >= this.rev.impactAt && this.rev.t >= this.rev.after - lead) || this.stageT >= this.rev.cap - lead);
     this.rig.update(rawDt * (this.stage === 'crash' || this.stage === 'cashout' ? Math.max(this.timeScale, 0.55) : 1), subject, this.runner.root.rotation.y, this.stage === 'run' || (this.stage === 'cashout' && this.runOn) ? I : 0);
     const cam = this.rig.camera;
     // (The ceiling and the guard run inside rig.update, before its output spring: see preOutput.)

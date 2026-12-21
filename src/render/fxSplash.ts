@@ -144,7 +144,7 @@ const FRAG = /* glsl */ `
   // White water lit: 'l' how much it faces the light, 't' how thick it is here, 'g' its grain (the field's own
   // relief): thick froth is bright and a little rough, thin water takes the colour of the shade.
   vec3 water(float l, float t, float g) {
-    return mix(uShade, uLit, clamp(0.12 + 0.5 * l + 0.4 * t * t + g, 0.0, 1.0));
+    return mix(uShade, uLit, clamp(0.02 + 0.48 * l + 0.3 * t * t + g, 0.0, 1.0));
   }
   void main() {
     float a = 0.0;
@@ -180,14 +180,16 @@ const FRAG = /* glsl */ `
       float dens = vX.x + clump * 0.85 - pow(r * (1.0 - e * vX.y), 2.0) * (0.45 + 0.6 * vX.x);
       dens = min(dens, 1.15) * (1.0 - smoothstep(0.82, 1.0, r));
       float F = field(vP);
-      float cut = smoothstep(1.0 - dens, 1.34 - dens, F);
+      // (Older foam is softer and thinner: cut as sharply as the fresh, its last webs stood white on the dark
+      // water like lightning.)
+      float cut = smoothstep(1.0 - dens, mix(1.72, 1.36, vX.w) - dens, F);
       thick = cut * clamp(dens, 0.0, 1.0);
       // Relief: the raft stands a little proud of the water, brighter on the side toward the light.
       float rel = F - field(vP + vec2(0.03, 0.04));
       // Air in the water under it: a pale, milky green round and between the white.
       float milk = 0.22 * smoothstep(0.1, 0.9, dens);
-      a = max(cut * 0.9, milk);
-      col = mix(uShade * vec3(0.42, 0.72, 0.72), water(0.5 + 0.4 * vX.w, thick, rel * 0.9 + clump * 0.6), cut);
+      a = max(cut * mix(0.72, 0.92, vX.w), milk);
+      col = mix(uShade * vec3(0.42, 0.72, 0.72), water(0.42 + 0.4 * vX.w, thick, rel * 1.3 + clump * 0.9), smoothstep(0.0, 0.8, cut));
     } else if (vK.w < 2.5) {
       float y = vQ.y;
       float solid = 1.0 - smoothstep(0.12, 0.7, age);

@@ -81,6 +81,11 @@ const FRAG = /* glsl */ `
     #include <fog_fragment>
   }`;
 
+let shared: THREE.DataTexture | null = null;
+/** The dust's noise, made once (the particles break their larger puffs up with it too). */
+export function dustNoise(): THREE.DataTexture {
+  return (shared ??= noiseTexture());
+}
 function noiseTexture(size = 128): THREE.DataTexture {
   // Tiling value-noise fbm with billowy (abs) octaves: cauliflower lumps.
   let seed = 7;
@@ -198,7 +203,7 @@ export class Billows {
         uFigK: { value: new THREE.Vector2(0, 0) },
       },
     ]);
-    this.uniforms.uNoise!.value = noiseTexture();
+    this.uniforms.uNoise!.value = dustNoise();
     const mat = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, fog: true });
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.frustumCulled = false;
