@@ -60,6 +60,9 @@ const STRIP_AT = arg('strip-at', '')
     const [a, b] = r.split('-').map(Number);
     return [a, b, Number(n ?? 1)];
   });
+// --side: each strip frame drawn again in profile, from 5 m to his right (what stands between is cut by the near plane),
+// as strip-side-<sequence>.png: the same frames as the chase strip's, for judging the gait, the jumps and the contacts.
+const SIDE = process.argv.includes('--side');
 // --reanalyse: no filming; recompute the flags from the raw samples a previous run saved in --out.
 const REANALYSE = process.argv.includes('--reanalyse');
 const FPS = 30;
@@ -265,6 +268,26 @@ const HELPER = () => {
     draw() {
       g.post.render(1 / 30);
     },
+    drawSide() {
+      const cam = g.rig.camera;
+      const keep = { p: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov, near: cam.near };
+      const at = g.runner.root.getWorldPosition(new V());
+      const f = fwd();
+      const right = new V(-f.z, 0, f.x);
+      cam.position.copy(at).addScaledVector(right, 5.2).add(new V(0, 1.0, 0));
+      cam.fov = 35;
+      cam.near = 4.0;
+      cam.lookAt(at.x, at.y + 0.95, at.z);
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld(true);
+      g.post.render(1 / 30);
+      cam.position.copy(keep.p);
+      cam.quaternion.copy(keep.q);
+      cam.fov = keep.fov;
+      cam.near = keep.near;
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld(true);
+    },
   };
   return { names, bindLocal: window.__ma.bindLocal };
 };
@@ -369,7 +392,10 @@ function analyse(name, frames, meta, signs, opts = {}) {
       if (h === null || hp === null) continue;
       if (h > low[n] + TH.airH) continue;
       air = false;
-      const planted = h < low[n] + TH.plantH && hp < low[n] + TH.plantH && Math.abs(h - hp) < TH.plantVy;
+      // (Anim round 9: a foot bears nothing while he slides along the stone on his hip: with the hips on the floor
+      // the folded leg's instep drags with him, as it should. The rise from it is judged as any stance.)
+      const lying = f.wp.hips && f.wp.hips[1] - f.grp[1] < 0.3;
+      const planted = !lying && h < low[n] + TH.plantH && hp < low[n] + TH.plantH && Math.abs(h - hp) < TH.plantVy;
       if (planted && (f.stage === 'run' || f.stage === 'lead' || f.stage === 'setup' || f.stage === 'cashout')) {
         const d = Math.hypot(f.wp[n][0] - p.wp[n][0], f.wp[n][2] - p.wp[n][2]);
         if (d > TH.slide) flag(f, 'slide', `${n} slides`, d, `${(d * 100).toFixed(1)} cm/frame while planted`);
@@ -773,7 +799,13 @@ async function filmOn(page, name, S) {
         await page.evaluate(() => window.__ma.draw());
         const file = `${OUT}/strip/${name}-f${String(f).padStart(4, '0')}.jpg`;
         writeFileSync(file, await page.screenshot({ timeout: 900000, type: 'jpeg', quality: 85 }));
-        strip.push({ f, file, clip: smp.clip });
+        let side = null;
+        if (SIDE) {
+          await page.evaluate(() => window.__ma.drawSide());
+          side = `${OUT}/strip/${name}-f${String(f).padStart(4, '0')}-side.jpg`;
+          writeFileSync(side, await page.screenshot({ timeout: 900000, type: 'jpeg', quality: 85 }));
+        }
+        strip.push({ f, file, side, clip: smp.clip });
       }
     }
     // Flags so far (the analysis is cheap; recomputed on the tail, with the planted height seen so far).
@@ -830,20 +862,20 @@ async function filmOn(page, name, S) {
     }
     await sharp({ create: { width: tw * cols, height: th * rows, channels: 3, background: '#000' } }).composite(tiles).png().toFile(`${OUT}/sheet-${name}.png`);
   }
-  // The eye-check strip: the move frame by frame, cropped to the runner's part of the chase shot.
-  if (strip.length) {
+  // The eye-check strips: the move frame by frame, cropped to the runner's part of the chase shot (and of the side one).
+  for (const view of strip.length ? (SIDE ? ['file', 'side'] : ['file']) : []) {
     const k = W / 1280;
-    const cw = Math.round(640 * k), ch = Math.round(540 * k), cx = (W - cw) >> 1, cy = H - ch - Math.round(40 * k);
+    const cw = Math.round(640 * k), ch = Math.round(540 * k), cx = (W - cw) >> 1, cy = view === 'side' ? (H - ch) >> 1 : H - ch - Math.round(40 * k);
     const tw = 320, th = 270, cols = 8;
     const tiles = [];
     for (let i = 0; i < strip.length; i++) {
       const s = strip[i];
-      const img = await sharp(s.file).extract({ left: cx, top: cy, width: cw, height: ch }).resize(tw, th).toBuffer();
+      const img = await sharp(s[view]).extract({ left: cx, top: cy, width: cw, height: ch }).resize(tw, th).toBuffer();
       const svg = Buffer.from(`<svg width="${tw}" height="${th}" xmlns="http://www.w3.org/2000/svg"><text x="6" y="18" font-family="monospace" font-size="14" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke">${name} f${s.f} ${s.clip}</text></svg>`);
       tiles.push({ input: await sharp(img).composite([{ input: svg }]).png().toBuffer(), left: (i % cols) * tw, top: Math.floor(i / cols) * th });
     }
-    await sharp({ create: { width: tw * cols, height: th * Math.ceil(strip.length / cols), channels: 3, background: '#000' } }).composite(tiles).png().toFile(`${OUT}/strip-${name}.png`);
-    if (!KEEP) for (const s of strip) rmSync(s.file, { force: true });
+    await sharp({ create: { width: tw * cols, height: th * Math.ceil(strip.length / cols), channels: 3, background: '#000' } }).composite(tiles).png().toFile(`${OUT}/strip-${view === 'side' ? 'side-' : ''}${name}.png`);
+    if (!KEEP) for (const s of strip) rmSync(s[view], { force: true });
   }
   const counts = {};
   for (const r of rg) counts[r.type] = (counts[r.type] ?? 0) + 1;
