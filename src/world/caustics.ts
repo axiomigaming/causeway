@@ -850,14 +850,14 @@ export function patchCliff(m: THREE.Material): void {
 
 /**
  * World round 31 (the coordinator: a pale boulder at the cliffs' foot): the boulders are cut from the
- * cliffs' own rock. Their scan bakes a pinkish grey, clean from top to foot: it leans half way to the
- * sandstone's hue at the texel's value, takes moss where a face looks up and rain-dark runs where it
+ * cliffs' own rock. Their scan bakes a pinkish grey, clean from top to foot: it leans to the cliffs'
+ * grey-tan at the texel's value, takes moss where a face looks up and rain-dark runs where it
  * stands steep, and the shade's sky fill the cliffs have. After patchWetStone.
  */
 const FRAG_ROCK = /* glsl */ `
 {
   float rl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-  diffuseColor.rgb = mix(diffuseColor.rgb, rl * vec3(1.42, 0.95, 0.7), 0.6) * 0.86;
+  diffuseColor.rgb = mix(diffuseColor.rgb, rl * vec3(1.12, 0.99, 0.82), 0.75) * 0.82;
   vec3 rp = vWetPos;
   float r1 = pdN(rp.xz * 0.8 + rp.y * 0.5), r2 = pdN(rp.xz * 3.7 - rp.y * 2.3 + 4.0);
   float runs = (1.0 - abs(vWetN.y)) * smoothstep(0.5, 0.75, pdN(vec2((rp.x + rp.z) * 1.9, rp.y * 0.45) + 8.0));

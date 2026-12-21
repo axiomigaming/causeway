@@ -9,8 +9,7 @@ import * as THREE from 'three';
  *    clumps never read as copies;
  *  - depth (world round 31; the coordinator: the bushes were flat mustard cut-outs): the inside of a mass
  *    stands in its own shade (vertexBake.ts `aDeep`: how much sky reaches each leaf through the rest),
- *    sunlight comes through the thin outer leaves only, and near the lens each painted leaf catches the
- *    light on its own (a relief read off the atlas's own light and shade).
+ *    sunlight comes through the thin outer leaves only, and the sky's light through every leaf's back.
  */
 export const foliageUniforms = {
   uLeafTrans: { value: 1 },
@@ -57,7 +56,6 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
         `#include <common>
         varying vec3 vLeafW;
         varying float vOpen;
-        float leafLum = 0.0;
         uniform float uLeafTrans;
         uniform float uLeafEdge;
         uniform float uLeafSoft;
@@ -92,7 +90,6 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
           // The atlas is painted bright (it reads under Blender's soft sky); under a sun of 13 a fern
           // facing it went to white. Bring it into the stone's albedo range.
           diffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.15)) * 0.8;
-          leafLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           // The inside of the mass: darker and greener (light that came through other leaves).
           float open = smoothstep(0.4, 0.95, vOpen);
           diffuseColor.rgb *= mix(vec3(0.46, 0.55, 0.38), vec3(1.1, 1.09, 1.04), open);
@@ -167,19 +164,6 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
           // A clump normal may face away from the eye (the far side of a card): keep its light, but
           // tip it toward the viewer so the sheen stays a leaf's, not a mirror's at grazing angles.
           vec3 eyeV = normalize(vViewPosition);
-          // Each leaf of the atlas its own tilt, from its painted light and shade (bump from the
-          // luminance's screen derivatives, over the distance a pixel spans), near the lens.
-          float ld = length(vViewPosition);
-          float lk = 1.0 - smoothstep(5.0, 13.0, ld);
-          if (lk > 0.0) {
-            vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
-            vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
-            float det = dot(sx, r1);
-            vec3 grad = sign(det) * (dFdx(leafLum) * r1 + dFdy(leafLum) * r2) * 0.05;
-            float gl = length(grad), lim = 0.9 * max(abs(det), 1e-9);
-            if (gl > lim) grad *= lim / gl;
-            normal = normalize(normal - lk * grad / max(abs(det), 1e-9));
-          }
           float nv = dot(normal, eyeV);
           if (nv < 0.15) normal = normalize(normal + eyeV * (0.15 - nv));
           #ifdef USE_FOG
