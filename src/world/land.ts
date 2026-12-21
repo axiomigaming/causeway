@@ -169,7 +169,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     float n1 = gN(p * 0.35), n2 = gN(p * 1.7 + 4.0), n3 = gN(p * 6.0 + 9.0), n4 = gN(p * 19.0);
     vec3 soil = vec3(0.075, 0.055, 0.04) * (0.8 + 0.4 * n2);
     // Leaf litter: warm browns and ochres, a speckle of single leaves.
-    vec3 litter = mix(vec3(0.16, 0.09, 0.04), vec3(0.26, 0.17, 0.07), n3) * (0.75 + 0.5 * n4);
+    vec3 litter = mix(vec3(0.145, 0.095, 0.055), vec3(0.24, 0.175, 0.095), n3) * (0.75 + 0.5 * n4);
     vec3 c = mix(soil, litter, smoothstep(0.35, 0.65, n2 * 0.6 + n4 * 0.4));
     // Moss on the flats, in patches.
     float flat_ = smoothstep(0.75, 0.95, vGN.y);

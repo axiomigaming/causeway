@@ -99,6 +99,10 @@ uniform vec4 uStoneRich;
 uniform float uStoneVar;
 // World round 29: a stone family's wet edges (set with its colour, read by the wet term's roughness).
 float famWet = 0.0;
+#ifdef WET_PUDDLES
+// (World round 31: how far a puddle covers the stone here; set in FRAG_WET, levels the normal.)
+float puddleK = 0.0;
+#endif
 // Iterated turbulence (after joltz0r's water shader): bright filaments that wander and merge.
 float causticAt(vec2 w, float t) {
   vec2 p = mod(w, 6.28318) - 250.0;
@@ -271,6 +275,18 @@ else if (uDetailLite > 0.0 && uDetailReady > 0.0) {
     diffuseColor.rgb *= mix(1.0, 0.6 + 0.75 * t.b, min(1.0, k * 1.1));
   }
 }
+#elif defined(DETAIL_FAR)
+// World round 31, the lightest tier: the hero landmarks too (a fallen head thirty metres high stood as a
+// smooth clay form over a phone's way): one octave of the scan, ~5 m a tile, never faded.
+else if (uDetailLite > 0.0 && uDetailReady > 0.0) {
+  vec3 w = pow(abs(vWetN), vec3(6.0));
+  w /= max(w.x + w.y + w.z, 1e-4);
+  vec4 a = dtTri(vWetPos * 0.19, w, vWetN);
+  vec3 bn = normal + (mat3(viewMatrix) * a.xyz) * 1.3 * DETAIL_AMP;
+  float bl = length(bn);
+  if (bl > 1e-4) normal = bn / bl;
+  diffuseColor.rgb *= 0.5 + 0.85 * a.w;
+}
 #endif`;
 
 /**
@@ -285,6 +301,15 @@ const FRAG_SPEC_AA = /* glsl */ `
   float kernel = min(2.0 * variance, 0.18);
   roughnessFactor = sqrt(clamp(roughnessFactor * roughnessFactor + kernel, 0.0, 1.0));
 }`;
+
+/**
+ * World round 31: standing water lies level. The puddles took the gloss of water on the slab's own pitted
+ * normal, so a slab under one glittered like wet tar beside its dry neighbours, cut off at its joints.
+ */
+const FRAG_PUDDLE_LEVEL = /* glsl */ `
+#ifdef WET_PUDDLES
+if (puddleK > 0.0) normal = normalize(mix(normal, normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0)), 0.94 * puddleK));
+#endif`;
 
 const FRAG_WET = /* glsl */ `
 #ifdef WET_MOSS
@@ -358,6 +383,7 @@ if (vHalf > 0.0) {
     float rim = smoothstep(lvl - 0.08, lvl, pn) * up;
     diffuseColor.rgb *= mix(1.0, 0.8, rim) * mix(1.0, 0.55, pud);
     roughnessFactor = mix(mix(roughnessFactor, 0.4, rim * 0.6), 0.04, pud);
+    puddleK = pud;
   }
 #endif
 }`;
@@ -469,7 +495,7 @@ export function patchWetStone(m: THREE.Material, caustics = true, moss = false, 
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>\n${fam ? FRAG_FAMILY : ''}`)
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}\n${detail > 0 ? DETAIL_PARS : ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${detail > 0 ? FRAG_DETAIL : ''}\n${FRAG_SPEC_AA}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${detail > 0 ? FRAG_DETAIL : ''}\n${puddles ? FRAG_PUDDLE_LEVEL : ''}\n${FRAG_SPEC_AA}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAG_WET}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${caustics ? FRAG_CAUSTIC : ''}`);
   };
