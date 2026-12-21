@@ -9,6 +9,11 @@ import * as THREE from 'three';
  */
 const BLOBS = 3;
 
+function step(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
 export class ContactShadow {
   readonly mesh: THREE.Mesh;
   private pos: Float32Array;
@@ -42,7 +47,9 @@ export class ContactShadow {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
-      // Multiply the floor toward a warm umber rather than painting grey over it.
+      // Multiply the floor down rather than painting grey over it. FX round 9: a touch cooler than neutral, for the
+      // skylight that is all a shadow gets. Toward a warm umber, as it was, sunlit planks went a saturated
+      // orange under him: a smudge, not a shadow.
       blending: THREE.CustomBlending,
       blendEquation: THREE.AddEquation,
       blendSrc: THREE.ZeroFactor,
@@ -67,7 +74,7 @@ export class ContactShadow {
           // A dense core that rolls off to nothing at the rim (no visible edge).
           float k = 1.0 - smoothstep(0.2, 1.0, r);
           k *= k * vA;
-          gl_FragColor = vec4(mix(vec3(1.0), vec3(0.14, 0.11, 0.09), k), 1.0);
+          gl_FragColor = vec4(mix(vec3(1.0), vec3(0.12, 0.13, 0.145), k), 1.0);
         }`,
     });
     this.mesh = new THREE.Mesh(g, mat);
@@ -80,8 +87,13 @@ export class ContactShadow {
   attach(runner: THREE.Object3D): void {
     this.feet = [runner.getObjectByName('footL') ?? undefined, runner.getObjectByName('footR') ?? undefined];
     this.hips = runner.getObjectByName('hips') ?? undefined;
+    this.head = runner.getObjectByName('head') ?? undefined;
   }
   private hips: THREE.Object3D | undefined;
+  private head: THREE.Object3D | undefined;
+  /** Hips, head, feet (world), and how low each is (1: on the floor). */
+  private low = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  private weight = [0, 0, 0, 0];
 
   /** Lay one quad flat at (x, floorY, z): half-sizes along the facing (`fx`, `fz`) and across it. */
   private quad(b: number, x: number, y: number, z: number, fx: number, fz: number, along: number, across: number, a: number) {
@@ -121,7 +133,64 @@ export class ContactShadow {
     this.mesh.visible = s > 0.01 && root.visible;
     if (!this.mesh.visible) return;
     // Body: a broad, faint pool under the hips (the sky's occlusion), a touch behind the feet.
-    this.quad(0, base.x - fx * 0.08, y, base.z - fz * 0.08, fx, fz, 0.72, 0.52, 0.75 * s);
+    let bx = base.x - fx * 0.08;
+    let bz = base.z - fz * 0.08;
+    let ax = fx;
+    let az = fz;
+    let along = 0.72;
+    let across = 0.52;
+    let dark = 0.75;
+    // FX round 9: down off his feet (a slide, a fall) it lies under what is low of him — seat, legs, his head if
+    // that is down too — along them, and softens while he is still off the ground. Under the root alone it was a loose
+    // patch on the planks behind him.
+    const [f0, f1] = this.feet;
+    if (this.hips && this.head && f0 && f1) {
+      const hh = this.v.y - base.y;
+      const flat = 1 - step(0.45, 0.75, hh);
+      if (flat > 0) {
+        const P = this.low;
+        P[0]!.copy(this.v);
+        this.head.getWorldPosition(P[1]!);
+        f0.getWorldPosition(P[2]!);
+        f1.getWorldPosition(P[3]!);
+        let w = 0;
+        let cx = 0;
+        let cz = 0;
+        for (let i = 0; i < 4; i++) {
+          const p = P[i]!;
+          const k = i === 0 ? 1 : 1 - step(0.3, 0.7, p.y - base.y);
+          this.weight[i] = k;
+          w += k;
+          cx += p.x * k;
+          cz += p.z * k;
+        }
+        cx /= w;
+        cz /= w;
+        // Along him: soles to head where his head is down, else soles to seat; the way he faces, so it never flips.
+        const kh = this.weight[1]!;
+        let dx = (P[2]!.x + P[3]!.x) / 2 - (P[0]!.x + (P[1]!.x - P[0]!.x) * kh);
+        let dz = (P[2]!.z + P[3]!.z) / 2 - (P[0]!.z + (P[1]!.z - P[0]!.z) * kh);
+        const len = Math.hypot(dx, dz);
+        if (len > 1e-3) {
+          const sign = (dx * fx + dz * fz < 0 ? -1 : 1) / len;
+          dx *= sign;
+          dz *= sign;
+          let reach = 0;
+          for (let i = 0; i < 4; i++) reach = Math.max(reach, Math.abs((P[i]!.x - cx) * dx + (P[i]!.z - cz) * dz) * this.weight[i]!);
+          ax += (dx - ax) * flat;
+          az += (dz - az) * flat;
+          const l = Math.hypot(ax, az) || 1;
+          ax /= l;
+          az /= l;
+          along += (reach + 0.28 - along) * flat;
+        }
+        bx += (cx - bx) * flat;
+        bz += (cz - bz) * flat;
+        across += (0.42 - across) * flat;
+        dark -= 0.15 * step(0.25, 0.5, hh) * flat;
+      }
+    }
+    this.quad(0, bx, y, bz, ax, az, along, across, dark * s);
     for (let k = 0; k < 2; k++) {
       const f = this.feet[k];
       if (!f) {

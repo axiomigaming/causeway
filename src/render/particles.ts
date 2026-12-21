@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dustNoise } from './fxBillows';
 
 /**
  * Soft billboard particles on the CPU (a few hundred at most): dust puffs from
@@ -28,6 +29,7 @@ export class Particles {
   private aCol: THREE.BufferAttribute;
   private aSize: THREE.BufferAttribute;
   private aAlpha: THREE.BufferAttribute;
+  private aSeed: THREE.BufferAttribute;
   budget = 1;
 
   constructor(max = 900) {
@@ -44,20 +46,23 @@ export class Particles {
     g.setAttribute('position', this.aPos);
     g.setAttribute('color', this.aCol);
     g.setAttribute('aSize', this.aSize);
+    this.aSeed = new THREE.BufferAttribute(new Float32Array(max), 1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('aAlpha', this.aAlpha);
+    g.setAttribute('aSeed', this.aSeed);
     g.setDrawRange(0, 0);
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       fog: true,
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uScale: { value: 600 }, uLight: { value: 1.4 } }]),
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uScale: { value: 600 }, uLight: { value: 1.4 }, uNoise: { value: null } }]),
       vertexShader: /* glsl */ `
         #include <fog_pars_vertex>
-        attribute float aSize; attribute float aAlpha; attribute vec3 color;
-        varying vec3 vCol; varying float vA;
+        attribute float aSize; attribute float aAlpha; attribute float aSeed; attribute vec3 color;
+        varying vec3 vCol; varying float vA; varying float vSeed; varying float vPuff;
         uniform float uScale;
         void main() {
-          vCol = color; vA = aAlpha;
+          vCol = color; vA = aAlpha; vSeed = aSeed;
+          vPuff = smoothstep(0.1, 0.3, aSize);
           vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
           gl_PointSize = aSize * uScale / max(-mvPosition.z, 0.1);
           // A sprite is a flat square facing the lens. Born at a footfall its centre sits on the
@@ -71,8 +76,9 @@ export class Particles {
         }`,
       fragmentShader: /* glsl */ `
         #include <fog_pars_fragment>
-        varying vec3 vCol; varying float vA;
+        varying vec3 vCol; varying float vA; varying float vSeed; varying float vPuff;
         uniform float uLight;
+        uniform sampler2D uNoise;
         void main() {
           vec2 c = gl_PointCoord - 0.5;
           float d = length(c) * 2.0;
@@ -80,14 +86,18 @@ export class Particles {
           a *= a;
           // A little smooth internal variation so clouds do not look like discs (a 6×6 cell hash
           // here printed visible blocks on big puffs).
-          vec2 q = gl_PointCoord * 6.2831853;
-          a *= 0.88 + 0.12 * sin(q.x * 1.3 + vCol.r * 9.0) * cos(q.y * 1.1 + vA * 23.0);
+          // FX round 9: a puff of dust (not a chip or a bubble) is broken up by the billows' noise, each its own
+          // way: smooth, the larger ones hung over dark water as round, out-of-focus lights.
+          float ca = cos(vSeed * 40.0), sa = sin(vSeed * 40.0);
+          float n = texture2D(uNoise, mat2(ca, -sa, sa, ca) * c * 0.55 + vSeed * vec2(3.7, 7.1)).r;
+          a *= mix(1.0, 1.5 * smoothstep(0.1, 0.75, n * 1.25 - d * 0.35), vPuff);
           // Dust in the air catches the sun: unlit albedo read darker than the sunlit floor
           // behind it, so every puff was a grey smudge. Lift it to roughly the floor's level.
           gl_FragColor = vec4(vCol * uLight, a * vA);
           #include <fog_fragment>
         }`,
     });
+    mat.uniforms.uNoise!.value = dustNoise();
     this.points = new THREE.Points(g, mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 3;
@@ -147,6 +157,7 @@ export class Particles {
   update(dt: number): void {
     const size = this.aSize.array as Float32Array;
     const alpha = this.aAlpha.array as Float32Array;
+    const seed = this.aSeed.array as Float32Array;
     let i = 0;
     while (i < this.n) {
       const d = i * 7;
@@ -165,6 +176,8 @@ export class Particles {
       this.pos[p + 1] = this.pos[p + 1]! + this.vel[p + 1]! * dt;
       this.pos[p + 2] = this.pos[p + 2]! + this.vel[p + 2]! * dt;
       size[i] = this.data[d + 2]! * (1 + this.data[d + 3]! * t);
+      // (Its own for life: a hash of its lifetime and size.)
+      seed[i] = (this.data[d + 1]! * 13.37 + this.data[d + 2]! * 91.7) % 1;
       alpha[i] = this.data[d + 4]! * Math.min(1, t * 8) * (1 - t) * (1 - t);
       i++;
     }
@@ -173,7 +186,7 @@ export class Particles {
     const live = Math.max(this.n, this.uploaded);
     this.uploaded = this.n;
     if (live === 0) return;
-    this.attrs ??= [this.aPos, this.aCol, this.aSize, this.aAlpha];
+    this.attrs ??= [this.aPos, this.aCol, this.aSize, this.aAlpha, this.aSeed];
     for (const a of this.attrs) {
       a.clearUpdateRanges();
       a.addUpdateRange(0, live * a.itemSize);
