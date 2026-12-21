@@ -50,10 +50,11 @@ await page.evaluate(async (sections) => {
   g.paused = true;
   ctl.enter();
   await new Promise((r) => setTimeout(r, 800));
-  g.track.forceNext = [...sections];
+  if (sections[0] !== 'none') g.track.forceNext = [...sections];
   g.newWorld('setup');
   await g.toSetup();
   g.debugStep(1);
+  window.__THREE = await import('/node_modules/three/build/three.module.js');
   const st = window.__store;
   window.__t0 = g.virtualNow + 1100;
   g.elapsed = () => g.virtualNow - window.__t0;
@@ -87,7 +88,23 @@ for (const at of AT) {
   if (PICK.length)
     console.log(JSON.stringify(await page.evaluate((pts) => {
       const g = window.__game;
-      return g.debugPick(pts);
+      const rc = new window.__THREE.Raycaster();
+      const inst = g.track.sectionAt?.(g.s);
+      return pts.map(([x, y]) => {
+        rc.setFromCamera(new window.__THREE.Vector2(x * 2 - 1, 1 - y * 2), g.rig.camera);
+        const h = rc.intersectObject(g.scene, true).filter((q) => q.object.visible && q.object.isMesh)[0];
+        if (!h) return 'sky';
+        // The kit piece: the placement of the section's layout nearest the hit, by its bounds.
+        let sec = h.object;
+        while (sec && !g.track.sections.some((q) => q.root === sec)) sec = sec.parent;
+        const S = g.track.sections.find((q) => q.root === sec);
+        const T = window.__THREE;
+        const props = (S?.layout?.props ?? S?.variant?.layout?.props ?? []).filter((pl) => g.kit.matOf.get(pl.piece) === h.object.material.name).map((pl) => {
+          const bb = g.kit.geo.get(pl.piece).boundingBox.clone().applyMatrix4(pl.m).applyMatrix4(sec.matrixWorld);
+          return [pl.piece, +bb.distanceToPoint(h.point).toFixed(2), +bb.getSize(new T.Vector3()).length().toFixed(1)];
+        }).sort((a, b) => a[1] - b[1] || a[2] - b[2]).slice(0, 4);
+        return { mesh: h.object.name, d: +h.distance.toFixed(1), n: h.face.normal.toArray().map((v) => +v.toFixed(2)), props, keys: S ? undefined : Object.keys(g.track.sections[0]).join() };
+      });
     }, PICK)));
 }
 console.log(JSON.stringify({ errors }));

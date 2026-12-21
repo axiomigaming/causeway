@@ -1285,17 +1285,17 @@ function stageKit(kit: Kit): void {
     const natural = key === 'rock' || key === 'cliff';
     const family = key === 'wood' ? 0 : natural ? 0.45 : 1;
     const vary = key === 'wood' ? 0 : natural ? 0.6 : 1;
-    if (m) patchWetStone(m, key !== 'floor', natural, detail, key === 'floor', key === 'floor', false, family, vary, key === 'stoneA' || key === 'stoneB');
+    if (m) patchWetStone(m, key !== 'floor', natural, detail, key === 'floor', key === 'floor', false, family, vary, key === 'stoneA' || key === 'stoneB' || key === 'glyph', key === 'glyph');
     // (World round 29: the cliff faces re-textured near the lens: see caustics.ts FRAG_CLIFF.)
     if (m && key === 'cliff') patchCliff(m);
     if (m && key === 'rock') patchRock(m);
   }
-  // World round 30: the re-baked cliff (blender/cliff_surface.py) in the world's light: its faces stand in
-  // their own shade most of the run, and at the bake's value (~0.12 linear) they went near black there.
+  // World round 31: the re-baked cliff (blender/cliff_surface.py: a true 0.13 at the median, grey-tan) beside
+  // the masonry's pale stones: a shade darker and warmer, weathered rock behind dressed blocks.
   const cliff = kit.mat.get('cliff') as THREE.MeshStandardMaterial | undefined;
-  if (cliff && !cliff.userData.lifted) {
-    cliff.userData.lifted = true;
-    cliff.color.multiplyScalar(1.25);
+  if (cliff && !cliff.userData.toned) {
+    cliff.userData.toned = true;
+    cliff.color.multiply(new THREE.Color(0.74, 0.68, 0.59));
   }
   // World round 16: the bark scan bakes very dark (mean albedo ≈ 0.016 linear, a quarter of real bark):
   // in the shade of a canopy the giant roots and trunks went flat black. Lift it to ~0.065 (dark bark).

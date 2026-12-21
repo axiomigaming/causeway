@@ -99,6 +99,10 @@ uniform vec4 uStoneRich;
 uniform float uStoneVar;
 // World round 29: a stone family's wet edges (set with its colour, read by the wet term's roughness).
 float famWet = 0.0;
+#ifdef WET_PUDDLES
+// (World round 31: how far a puddle covers the stone here; set in FRAG_WET, levels the normal.)
+float puddleK = 0.0;
+#endif
 // Iterated turbulence (after joltz0r's water shader): bright filaments that wander and merge.
 float causticAt(vec2 w, float t) {
   vec2 p = mod(w, 6.28318) - 250.0;
@@ -271,6 +275,18 @@ else if (uDetailLite > 0.0 && uDetailReady > 0.0) {
     diffuseColor.rgb *= mix(1.0, 0.6 + 0.75 * t.b, min(1.0, k * 1.1));
   }
 }
+#elif defined(DETAIL_FAR)
+// World round 31, the lightest tier: the hero landmarks too (a fallen head thirty metres high stood as a
+// smooth clay form over a phone's way): one octave of the scan, ~5 m a tile, never faded.
+else if (uDetailLite > 0.0 && uDetailReady > 0.0) {
+  vec3 w = pow(abs(vWetN), vec3(6.0));
+  w /= max(w.x + w.y + w.z, 1e-4);
+  vec4 a = dtTri(vWetPos * 0.19, w, vWetN);
+  vec3 bn = normal + (mat3(viewMatrix) * a.xyz) * 1.3 * DETAIL_AMP;
+  float bl = length(bn);
+  if (bl > 1e-4) normal = bn / bl;
+  diffuseColor.rgb *= 0.5 + 0.85 * a.w;
+}
 #endif`;
 
 /**
@@ -285,6 +301,15 @@ const FRAG_SPEC_AA = /* glsl */ `
   float kernel = min(2.0 * variance, 0.18);
   roughnessFactor = sqrt(clamp(roughnessFactor * roughnessFactor + kernel, 0.0, 1.0));
 }`;
+
+/**
+ * World round 31: standing water lies level. The puddles took the gloss of water on the slab's own pitted
+ * normal, so a slab under one glittered like wet tar beside its dry neighbours, cut off at its joints.
+ */
+const FRAG_PUDDLE_LEVEL = /* glsl */ `
+#ifdef WET_PUDDLES
+if (puddleK > 0.0) normal = normalize(mix(normal, normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0)), 0.94 * puddleK));
+#endif`;
 
 const FRAG_WET = /* glsl */ `
 #ifdef WET_MOSS
@@ -358,6 +383,7 @@ if (vHalf > 0.0) {
     float rim = smoothstep(lvl - 0.08, lvl, pn) * up;
     diffuseColor.rgb *= mix(1.0, 0.8, rim) * mix(1.0, 0.55, pud);
     roughnessFactor = mix(mix(roughnessFactor, 0.4, rim * 0.6), 0.04, pud);
+    puddleK = pud;
   }
 #endif
 }`;
@@ -393,6 +419,16 @@ const FRAG_FAMILY = /* glsl */ `
   float wA = pdN(sp.xz * 0.23 + sp.y * vec2(0.17, -0.11));
   float wC = pdN(sp.xz * 0.9 - sp.y * 0.6 + 11.0);
   float wB = pdN(vec2((sp.x + sp.z) * 1.7, sp.y * 0.3) + 5.3);
+  #ifdef STONE_CALM
+  {
+    // World round 31: the carved stone's bake lays moss and bare stone in hard patches the size of a hand:
+    // across the broad face of a parapet two metres from the lens they read as camouflage, over its carving.
+    // Its dark and light drawn together about its middle tone, its green greyed.
+    float cl = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+    diffuseColor.rgb *= pow(0.085 / cl, 0.45);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.1, 1.0, 0.86), 0.4);
+  }
+  #endif
   float vary = uStoneVar * STONE_VAR;
   diffuseColor.rgb *= 1.0 + vary * ((wA - 0.5) * 0.38 + (wC - 0.5) * 0.16);
   diffuseColor.rgb *= 1.0 - vary * (1.0 - abs(vWetN.y)) * smoothstep(0.55, 0.82, wB) * smoothstep(0.3, 0.7, wA) * 0.3;
@@ -440,7 +476,7 @@ const FRAG_FAMILY = /* glsl */ `
 }`;
 
 /** Patch a standard material (once). Chains any existing onBeforeCompile. */
-export function patchWetStone(m: THREE.Material, caustics = true, moss = false, detail = 0, puddles = false, edges = false, far = false, family = 1, vary = 1, blocks = false): void {
+export function patchWetStone(m: THREE.Material, caustics = true, moss = false, detail = 0, puddles = false, edges = false, far = false, family = 1, vary = 1, blocks = false, calm = false): void {
   const sm = m as THREE.MeshStandardMaterial;
   if (!sm.isMeshStandardMaterial || sm.userData.wetStone) return;
   sm.userData.wetStone = true;
@@ -456,6 +492,7 @@ export function patchWetStone(m: THREE.Material, caustics = true, moss = false, 
       shader.vertexShader = '#define WET_EDGES\n' + shader.vertexShader;
       shader.fragmentShader = '#define WET_EDGES\n' + shader.fragmentShader;
     }
+    if (calm) shader.fragmentShader = '#define STONE_CALM\n' + shader.fragmentShader;
     if (blocks) {
       shader.vertexShader = '#define STONE_BLOCK\n' + shader.vertexShader;
       shader.fragmentShader = '#define STONE_BLOCK\n' + shader.fragmentShader;
@@ -469,11 +506,11 @@ export function patchWetStone(m: THREE.Material, caustics = true, moss = false, 
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>\n${fam ? FRAG_FAMILY : ''}`)
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}\n${detail > 0 ? DETAIL_PARS : ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${detail > 0 ? FRAG_DETAIL : ''}\n${FRAG_SPEC_AA}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${detail > 0 ? FRAG_DETAIL : ''}\n${puddles ? FRAG_PUDDLE_LEVEL : ''}\n${FRAG_SPEC_AA}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAG_WET}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${caustics ? FRAG_CAUSTIC : ''}`);
   };
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet31${blocks ? 'b' : ''}${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet31${blocks ? 'b' : ''}${calm ? 'q' : ''}${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
   sm.needsUpdate = true;
 }
 
@@ -751,10 +788,10 @@ export function lensKeepDepth(keep: { value: number }, foot: THREE.Vector2): THR
  *    lens they were the wood grain.
  * Needs patchWetStone (world position, noise, the detail map) with detail > 0 on the same material.
  */
-/** The bake's middle tone (linear luminance, after the material's lift) the fill's contrast pivots on. */
-export const CLIFF_MID = 0.085;
+/** The bake's middle tone (linear luminance) the fill's contrast pivots on (the boulders' too). */
+export const CLIFF_MID = 0.09;
 /** The sky fill's gain over the hemisphere's sky (in shade) and how much of it stays in the sun. */
-export const CLIFF_FILL = { shade: 2.6, sun: 0.33, contrast: 0.45 };
+export const CLIFF_FILL = { shade: 1.4, sun: 0.33, contrast: 0.45 };
 
 const FRAG_CLIFF_NORMAL = /* glsl */ `
 if (uDetailReady > 0.0) {
@@ -797,8 +834,8 @@ export function patchCliff(m: THREE.Material): void {
   const sm = m as THREE.MeshStandardMaterial;
   if (!sm.isMeshStandardMaterial || sm.userData.cliffRetex) return;
   sm.userData.cliffRetex = true;
-  // (A stronger response to the baked relief: in shade the normal is all that models a face.)
-  sm.normalScale.set(1.6, 1.6);
+  // (The bake carries broken planes of 10-20 degrees now: at its own strength.)
+  sm.normalScale.set(1.15, 1.15);
   const prev = sm.onBeforeCompile;
   const prevKey = sm.customProgramCacheKey?.bind(sm);
   sm.onBeforeCompile = (shader, renderer) => {
@@ -813,14 +850,14 @@ export function patchCliff(m: THREE.Material): void {
 
 /**
  * World round 31 (the coordinator: a pale boulder at the cliffs' foot): the boulders are cut from the
- * cliffs' own rock. Their scan bakes a pinkish grey, clean from top to foot: it leans half way to the
- * sandstone's hue at the texel's value, takes moss where a face looks up and rain-dark runs where it
+ * cliffs' own rock. Their scan bakes a pinkish grey, clean from top to foot: it leans to the cliffs'
+ * grey-tan at the texel's value, takes moss where a face looks up and rain-dark runs where it
  * stands steep, and the shade's sky fill the cliffs have. After patchWetStone.
  */
 const FRAG_ROCK = /* glsl */ `
 {
   float rl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-  diffuseColor.rgb = mix(diffuseColor.rgb, rl * vec3(1.42, 0.95, 0.7), 0.6) * 0.86;
+  diffuseColor.rgb = mix(diffuseColor.rgb, rl * vec3(1.12, 0.99, 0.82), 0.75) * 0.82;
   vec3 rp = vWetPos;
   float r1 = pdN(rp.xz * 0.8 + rp.y * 0.5), r2 = pdN(rp.xz * 3.7 - rp.y * 2.3 + 4.0);
   float runs = (1.0 - abs(vWetN.y)) * smoothstep(0.5, 0.75, pdN(vec2((rp.x + rp.z) * 1.9, rp.y * 0.45) + 8.0));
