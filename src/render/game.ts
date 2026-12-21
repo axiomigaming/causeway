@@ -4,7 +4,7 @@ import { QUALITY, type QualityLevel } from '../config/quality';
 import { multiplierAtSmooth } from '../engine/curve';
 import { Rng, hashString } from '../engine/rng';
 import { loadKit, pickAssetSet, wind, type Kit } from '../world/assets';
-import { DynamicResolution, tuneTextures, warmUp } from './perf';
+import { DynamicResolution, SkyCube, tuneTextures, warmUp } from './perf';
 import { installShadowEdgeFade } from './shadows';
 import { ContactShadow } from './contact';
 import { installAtmosphere, patchFogUniforms, setAtmosphereMist, setAtmosphereSun, setSkyLook } from '../world/atmosphere';
@@ -307,12 +307,15 @@ export class Game {
 
   private async init(onProgress: (p: number, label: string) => void) {
     onProgress(0.02, 'Unearthing the ruins');
-    this.kit = await loadKit((a, b) => onProgress(0.05 + 0.65 * (a / b), 'Unearthing the ruins'), pickAssetSet(this.qualityLevel)); // perf: asset set by tier/device
+    const assetSet = pickAssetSet(this.qualityLevel);
+    this.kit = await loadKit((a, b) => onProgress(0.05 + 0.65 * (a / b), 'Unearthing the ruins'), assetSet); // perf: asset set by tier/device
     const q = QUALITY[this.qualityLevel];
     const { scene, kit } = this;
 
-    scene.background = kit.backdrop;
     kit.backdrop.mapping = THREE.EquirectangularReflectionMapping;
+    // perf (round 9): the sky as a 1024 cube without depth (three's own conversion: 2048 + depth, 224 MB).
+    this.sky = new SkyCube(this.renderer, kit.backdrop, assetSet === 'mobile');
+    scene.background = this.sky.texture;
     scene.backgroundIntensity = 0.92; // round 8: a deeper sky, less of a pale veil over the top of the frame
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     scene.environment = pmrem.fromEquirectangular(kit.env).texture;
@@ -363,7 +366,7 @@ export class Game {
     this.sunDisc = sunDisc;
     scene.add(sunDisc);
 
-    this.water = new Water(kit.backdrop, this.sunDir);
+    this.water = new Water(this.sky.water, this.sunDir);
     scene.add(this.water.mesh);
     this.track = new Track(kit);
     scene.add(this.track.root);
@@ -476,6 +479,7 @@ export class Game {
   }
 
   private sunDisc!: THREE.Mesh;
+  private sky!: SkyCube;
   /** QA: what tuneTextures changed, and any colour-space mismatches it saw. */
   textureReport: { changed: number; mismatches: string[] } = { changed: 0, mismatches: [] };
 
