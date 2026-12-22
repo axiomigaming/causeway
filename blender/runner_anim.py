@@ -1517,7 +1517,8 @@ def build(rig):
     # Pitching forward: the knees slide back and out from under him, the trunk going down flat.
     P = {}
     torso(P, lean=0.55, look=-0.2, hp=0.95, roll=0.05)
-    leg(P, "L", hip=0.7, knee=1.25, ankle=0.2, toe=0.3)
+    # (The left foot still under its toes as the knee goes: pointed already, it drove 11 cm into the stone.)
+    leg(P, "L", hip=0.7, knee=1.25, ankle=-0.45, toe=0.75)
     leg(P, "R", hip=0.5, knee=1.4, ankle=0.3, toe=0.4)
     arm(P, "L", **c)
     arm(P, "R", **c)
@@ -1826,7 +1827,7 @@ def _mesh_low(mesh, mask):
 
 # Clips where something is on the floor on every frame of these spans (ground_guard's snap), and where he lies or
 # sits and an arm that goes through the stone is itself lifted out of it (hands_up).
-SNAP = {"fall_trip": ((28, 240),), "fall_rock_b": ((17, 40),), "fall_gate": ((42, 66),), "fall_gate_b": ((30, 58),), "fall_pillar_b": ((22, 38),), "fall_start": ((12, 40),)}
+SNAP = {"fall_trip": ((28, 240),), "fall_rock": ((5, 19),), "fall_rock_b": ((17, 40),), "fall_gate": ((42, 66),), "fall_gate_b": ((30, 58),), "fall_pillar_b": ((22, 38),), "fall_start": ((12, 40),)}
 HANDS = {"fall_trip": (17, 240), "fall_rock": (22, 238), "fall_rock_b": (22, 240), "fall_pillar": (28, 240), "fall_start": (26, 238)}
 
 

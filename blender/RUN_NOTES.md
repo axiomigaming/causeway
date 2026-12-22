@@ -31,12 +31,12 @@ stride per cycle, and so the turnover, is the real one:
 
 | clip | D (m) | ts | S (m/cycle) | steps/s | contact / flight | hip bob | was |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| run | 0.80 | 0.223 | 3.59 | 3.6 at 6.5 m/s | 121 / 151 ms | 4.3 cm | S 2.79: 4.7 steps/s at 6.5 m/s (a scurry) |
-| sprint | 0.80 | 0.193 | 4.15 | 4.4 at 9 m/s | 89 / 141 ms | 3.7 cm | S 3.91 |
-| dash | 0.80 | 0.165 | 4.85 | 5.2 at 12.6 m/s | 67 / 135 ms | 4.1 cm | S 4.84 (the cadence cap at 12.6 m/s) |
+| run | 0.80 | 0.223 | 3.59 | 3.6 at 6.5 m/s | 121 / 151 ms | 6.5 cm | S 2.79: 4.7 steps/s at 6.5 m/s (a scurry) |
+| sprint | 0.80 | 0.193 | 4.15 | 4.4 at 9 m/s | 89 / 141 ms | 4.9 cm | S 3.91 |
+| dash | 0.80 | 0.165 | 4.85 | 5.2 at 12.6 m/s | 67 / 135 ms | 4.0 cm | S 4.84 (the cadence cap at 12.6 m/s) |
 
 (Contact and flight at each clip's design speed, 6.6 / 9 / 12 m/s.) The strike lands the ball
-0.37–0.43 m ahead of the hip joint (the heel 0.2 m in the run, a midfoot strike), close to under the
+~0.35 m ahead of the hip joint (the heel 0.15 m, a midfoot strike), close to under the
 body.
 
 ## Legs
@@ -81,23 +81,22 @@ body.
 
 ## How the cycles use them (runner_anim.py)
 
-* Stance: solved by two-bone IK against the moving floor (the foot never skates). The knee follows a
-  smooth spring — 29° at the strike (run; 27° sprint, 26° dash), 53° / 48° / 46° at mid-stance, ~25° at
-  toe-off on a 47–49° plantarflexed foot — and the hips sit at the height that bends it so: the give
-  spreads over the first half of the contact instead of landing in one frame. (Mid-stance is a little
-  deeper than the literature's 40–45°: this rig's contact is short, and a stiffer spring left almost no
-  stance dip to give the bounce its weight.)
-* Vertical: ballistic flight (g) from toe-off to strike; through the stance, the knee spring's height.
-* Swing: front-side keys (knee level with the stance knee at the other foot's strike, thigh peak 48° /
-  64° / 72° at the other foot's toe-off, heel recovery to 109° / 129° / 135° of knee, reached at 37–40% of
-  the swing so the fold builds over 3–4 frames: the knee turns at most ~36°/frame at the top tier's
-  2.6 strides/s, about a sprinter's 1000°/s, with no stop-start at the toe-off); the last part of
-  the swing is steered as the leg's length and angle about the hip into the strike, so the foot paws
-  back onto the stone at the stance's own speed, the knee giving a little before it lands.
+* Vertical (anim round 9): ballistic flight (g) from toe-off to strike; the stance is a spring that takes over
+  the fall at the flight's own speed, sinks to the height of the deepest knee (56° / 55° / 53°) and drives up
+  to the speed the next flight leaves at. (Solved from a knee curve instead, the hips fell 4–5 cm in the first
+  third of the contact, rose and sank again behind the push-off: a stab and a bump each step.)
+* Stance leg: two-bone IK against the moving floor (the foot never skates): ~29° of knee at the strike, ~11° at
+  toe-off on a foot pitched 54–56°, the heel well up, so both ends of the contact are level.
+* Swing: thigh peak ~56° / 70° / 80° (the right leg ~4 % higher than the left), heel recovery to ~119° / 132° /
+  135° of knee; the shin stays folded under the high knee and opens only as the thigh comes down and back
+  (STRIKE_OPEN), steered as the leg's length and angle about the hip into the strike, so the foot paws back
+  onto the stone at the stance's own speed.
+* Trunk: pelvis tilt 10–15° and the lean over it grow tier by tier; the shoulders answer the pelvis 0.04–0.05 of
+  a cycle later (`lag`), the spine gives as each stance loads (`flex`, less at speed, or the head nods).
+* Arms: the girdle leads, the upper arm follows, the elbow closes late in front and opens late behind, the wrist
+  trails. The left arm swings a little less and later. The runtime varies the upper body a little stride by
+  stride (Runner.overlays); never the legs, so the planted feet stay planted.
 * A lateral plant lock measures each planted ball on the posed rig and swings the thigh to hold it.
-* Pelvis ±7–9° rotation and ±4° drop, shoulders counter-rotating; arms from −0.5 m behind the hip to
-  chest (run) or chin (sprint, dash) height, elbows 60–105° (run) to 45–120° (dash); head pitch steady to
-  ~1.5°.
 
 
 ## Turning
@@ -118,8 +117,9 @@ bend first and the shoulders follow, while the planted foot stays fixed and the 
   the stance itself, the stride's phase or the cut's plant frames, and hold the ankle on the floor. The
   root turns about a point between the feet, so a stance foot ahead of or behind it was swept 5–7 cm a
   frame sideways (24–43 cm in a cut).
-* turn_cut_L/R (runner_anim.py): the outside leg keeps the gait's own stance solve (no abduction or
-  knee nudge), the body is moved over the planted foot so it holds still in the clip
+* turn_cut_L/R (runner_anim.py): the stride keeps the floor's pace all through (it slowed to half through the
+  plant and jumped on at the hand-back), from CUT_IN before the plant's strike to CUT_TO past the next one. The
+  head goes into the turn first, then the shoulders; the outside leg takes him ~4 cm deeper, the body is moved over the planted foot so it holds still in the clip
   (`pin_stance`), and the cut's bank leans into the turn. Like the other moves it has stride-tier copies
   (`turn_cut_L_sprint` …) keyed on the sprint's and the dash's gait; the plant is held for the tier's own
   contact (frames 9-12 on the run, 9-11 on the sprint and dash) and let go eased over 4 frames.
@@ -146,3 +146,21 @@ stride too; the log jump's landing stance is solved on the floor (hand_back's `s
   the gait clip): leap_gap 0.972, vault 0.500, slide 0.451, jump_log 0.148 (JL_TO). jump_log had 0.089, so the
   run joined 0.06 of a stride behind the clip and the left foot, striking in the fade, skidded 8-9 cm a frame
   between the two at 5x (the ankle rising through it, the critic's planted test missed it).
+
+  Since anim round 9: slide 0.648 (the rise is the stride's own left stance, SL_TO), the turn cuts 0.148 past
+  their next strike (CUT_TO); tests/handback-phase.test.ts holds every move's first and last frames to the gait.
+
+## The jumps, the vault and the falls (anim round 9)
+
+* Parts on their own clocks (`tracks`): each angle has its own knots, so the lead knee, the trunk, the reaching arm
+  and the trail leg lead and drag one another. Whole poses eased one to the next start and stop together, and the
+  flight between two of them is a pose held.
+* Take-off: he sinks ~3 cm into the last stance (solved on the floor, `bear`) and is already rising off it when
+  the foot leaves; first two frames are the gait's own. Flight: a parabola at 1.0–1.12 g. Landing: the tier's own
+  stance with a knee 14° softer at the strike and ~17° deeper (`soak`), the chest folding two or three frames
+  after the knee, the next step already up; off the stance and into the swing on one curve (`off_stance`).
+* Slides and falls lie on the stone: `ground_guard` measures the deformed mesh and lifts or (`SNAP`) lowers the body
+  to it frame by frame; `hands_up` turns an arm that would go through.
+* Start and escapes: the feet that bear him are keyed where they stand under the root's own launch or braking curve
+  (`plant_legs`).
+* Clearances: python3 blender/qa_obstacle_clear.py (log ≥ 3.7 cm, pillar 5.5 cm, lintel 31 cm at the slowest floor).
