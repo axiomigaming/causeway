@@ -332,8 +332,7 @@ export class Game {
     this.sky = new SkyCube(this.renderer, kit.backdrop, assetSet === 'mobile');
     scene.background = this.sky.texture;
     scene.backgroundIntensity = 0.92; // round 8: a deeper sky, less of a pale veil over the top of the frame
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    scene.environment = pmrem.fromEquirectangular(kit.env).texture;
+    this.lightFromSky();
     // The sky fills the shade; sunlit sandstone bounces warm light back into it, so shade reads
     // warm umber (as in the references), never grey.
     scene.environmentIntensity = 0.2; // round 11: deeper shade
@@ -344,7 +343,6 @@ export class Game {
     // the camera sees (the runner's back, the wall faces) would sit in flat shade.
     this.fill.position.set(0, 0.35, 1);
     scene.add(this.fill, this.fill.target);
-    pmrem.dispose();
     // World art: height fog with sun in-scattering (replaces three's fog chunks before compile).
     installAtmosphere(scene, kit.sunDir);
 
@@ -486,12 +484,50 @@ export class Game {
       this.ledgeBed = null;
       this.water.setDry(null);
     }
-    void probe;
     onProgress(1, 'Ready');
     document.addEventListener('visibilitychange', this.onVisibility);
+    // (After three's own listeners, which rebuild its state.)
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
     this.clock.start();
     this.loop();
   }
+
+  /** The environment's prefiltered light, from the kit's HDR. */
+  private lightFromSky(): void {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromEquirectangular(this.kit.env).texture;
+    pmrem.dispose();
+  }
+
+  /** The GPU took the context away (memory pressure, a driver reset, a long spell in the background) or gave it back. */
+  onContext: (lost: boolean) => void = () => {};
+  private lost = false;
+  private onContextLost = () => {
+    this.lost = true;
+    // (Let go of now: a delete after the restore would name the old context's objects.)
+    this.scene.environment?.dispose();
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
+    this.onContext(true);
+  };
+  /**
+   * three uploads geometry, images and programs again by itself; what was drawn once and kept only on
+   * the GPU is drawn again here: the sky's cube, the environment's light, the sun's map. The round never
+   * stopped (it runs on the server's clock), so the picture picks it up where it now is.
+   */
+  private onContextRestored = () => {
+    this.onContext(false);
+    this.renderer.setRenderTarget(null);
+    this.lightFromSky();
+    this.sky.convert();
+    void rehearse(this.renderer, this.scene, this.rig.camera, this.rehearsalCast(), this.sun).finally(() => {
+      this.probe = null;
+      this.governor.rest();
+      this.clock.getDelta();
+      this.lost = false;
+    });
+  };
 
   private sunDisc!: THREE.Mesh;
   private sky!: SkyCube;
@@ -3722,7 +3758,7 @@ export class Game {
   // ------------------------------------------------------------------ frame
   private loop = (): void => {
     this.raf = requestAnimationFrame(this.loop);
-    if (!this.visible || this.paused) return;
+    if (!this.visible || this.paused || this.lost) return;
     const real = (this.interval = Math.min(this.clock.getDelta(), 1));
     // A fall or an escape plays on real time even on a device (or a capture) drawing a frame or two
     // a second: the beat is stepped in ≤ 50 ms slices (physics stays stable) and drawn once. Elsewhere
@@ -5135,6 +5171,8 @@ export class Game {
   dispose(): void {
     cancelAnimationFrame(this.raf);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.renderer.dispose();
   }
 }

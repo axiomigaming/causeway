@@ -67,6 +67,11 @@ async function boot() {
   };
   // Quietly: the picture's tier is the game's business, not the player's (Settings shows it).
   game.onAutoTier = (to, down) => useStore.getState().setSettings({ quality: to, ...(down ? { autoMax: { tier: to, at: Date.now() } } : {}) });
+  let gone = 0;
+  game.onContext = (lost) => {
+    window.clearTimeout(gone);
+    if (lost) gone = window.setTimeout(() => useStore.getState().toast('The picture was lost. Reload the page once this run has settled.', 'warn'), 6000);
+  };
   useStore.subscribe((s, prev) => {
     if (s.settings !== prev.settings) apply();
   });
