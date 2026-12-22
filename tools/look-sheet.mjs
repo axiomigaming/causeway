@@ -12,6 +12,11 @@ const [VW, VH] = VIEW === 'phone' ? [390, 844] : [1120, 630];
 const PATCH = arg('patch', '');
 const b = await chromium.launch({ executablePath: process.env.CHROME, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const tw = VIEW === 'phone' ? 300 : 800, th = Math.round((tw * VH) / VW), cells = [];
+// (Written after every world: a run cut short still leaves a sheet.)
+const save = async () => {
+  const W = Math.max(...cells.map((c) => c.left)) + tw, H = Math.max(...cells.map((c) => c.top)) + th;
+  await sharp({ create: { width: W, height: H, channels: 3, background: '#000' } }).composite(cells).jpeg({ quality: 82 }).toFile(OUT);
+};
 for (const [r, w] of worlds.entries()) {
   const t0 = Date.now();
   const page = await b.newPage({ viewport: { width: VW, height: VH }, isMobile: VIEW === 'phone', hasTouch: VIEW === 'phone' });
@@ -49,6 +54,7 @@ for (const [r, w] of worlds.entries()) {
       cells.push({ input: await sharp(await page.screenshot({ type: 'png' })).resize(tw, th).composite([{ input: label, top: 0, left: 0 }]).toBuffer(), left: VIEW === 'phone' ? (i * 2 + on) * tw : on * tw, top: VIEW === 'phone' ? 0 : i * th });
     }
     await page.close();
+    await save();
     continue;
   }
   let t = 0;
@@ -60,8 +66,7 @@ for (const [r, w] of worlds.entries()) {
     cells.push({ input: await sharp(await page.screenshot({ type: 'png' })).resize(tw, th).composite([{ input: label, top: 0, left: 0 }]).toBuffer(), left: VIEW === 'phone' ? (r * at.length + c) * tw : c * tw, top: VIEW === 'phone' ? 0 : r * th });
   }
   await page.close();
+  await save();
   console.log(w, info, `${((Date.now() - t0) / 1000).toFixed(0)}s`);
 }
 await b.close();
-const W = Math.max(...cells.map((c) => c.left)) + tw, H = Math.max(...cells.map((c) => c.top)) + th;
-await sharp({ create: { width: W, height: H, channels: 3, background: '#000' } }).composite(cells).jpeg({ quality: 82 }).toFile(OUT);

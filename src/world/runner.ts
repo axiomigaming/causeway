@@ -199,7 +199,8 @@ export function gaitDriveFloor(speed: number, max: number): number {
 }
 const IDLES = ['idle', 'idle_b', 'idle_c'] as const;
 const ONE_SHOT = new Set<string>(['start', 'fall_start', 'fall_chasm', 'fall_chasm_b', 'fall_gate', 'fall_gate_b', 'fall_rock', 'fall_rock_b', 'fall_pillar', 'fall_pillar_b', 'fall_trip', 'fall_side_hit', 'fall_drop', 'win', 'win_cheer', 'win_salute', 'win_leap', 'win_slide', 'fall_ledge', 'win_pump', 'win_cheer_big', 'jump_log', 'leap_gap', 'slide', 'vault', 'turn_cut_L', 'turn_cut_R', 'stumble_land']);
-/** Foot plants inside one-shot clips (seconds, foot, strength 0..1). Skids read heavier. */
+/** Foot plants inside one-shot clips (seconds, foot, strength 0..1). Skids read heavier. (Anim round 9: the escapes'
+ * on their clips as they strike: the brake's right, left, right, the left set down beside it, the turn's steps.) */
 const EVENTS: Record<string, [number, Foot, number][]> = {
   start: [[0.21, 'L', 0.45], [0.37, 'R', 0.8], [0.6, 'L', 0.7], [0.9, 'R', 0.65], [1.12, 'L', 0.6]],
   win: [[0.2, 'R', 0.5], [0.4, 'L', 0.35], [0.6, 'R', 0.25]],
@@ -210,9 +211,9 @@ const EVENTS: Record<string, [number, Foot, number][]> = {
   fall_chasm_b: [[0.12, 'L', 1], [0.3, 'R', 0.9], [0.52, 'L', 0.6]],
   fall_gate_b: [[0.15, 'L', 0.9], [0.5, 'R', 0.6], [0.8, 'L', 0.5]],
   fall_rock_b: [[0.12, 'L', 0.8], [0.3, 'R', 0.6], [0.52, 'L', 0.7]],
-  win_cheer: [[0.133, 'R', 0.6], [0.333, 'L', 0.5], [0.567, 'R', 0.42], [0.833, 'L', 0.35], [1.0, 'R', 0.45], [2.167, 'R', 0.2], [2.367, 'L', 0.2], [2.567, 'R', 0.2], [2.767, 'L', 0.2]],
-  win_pump: [[0.133, 'R', 0.6], [0.333, 'L', 0.5], [0.567, 'R', 0.42], [0.833, 'L', 0.35], [1.0, 'R', 0.45], [1.767, 'R', 0.2], [1.967, 'L', 0.2], [2.167, 'R', 0.2], [2.367, 'L', 0.2]],
-  win_cheer_big: [[0.133, 'R', 0.6], [0.333, 'L', 0.5], [0.567, 'R', 0.42], [0.833, 'L', 0.35], [1.0, 'R', 0.45], [1.967, 'R', 0.2], [2.167, 'L', 0.2], [2.367, 'R', 0.2], [2.567, 'L', 0.2], [3.5, 'L', 0.7], [3.51, 'R', 0.7], [4.07, 'L', 0.7], [4.08, 'R', 0.7]],
+  win_cheer: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.633, 'R', 0.2], [2.833, 'L', 0.2], [3.033, 'R', 0.2], [3.233, 'L', 0.2]],
+  win_pump: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.167, 'R', 0.2], [2.367, 'L', 0.2], [2.567, 'R', 0.2], [2.767, 'L', 0.2]],
+  win_cheer_big: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.633, 'R', 0.2], [2.833, 'L', 0.2], [3.033, 'R', 0.2], [3.233, 'L', 0.2], [4.200, 'L', 0.7], [4.210, 'R', 0.7], [4.770, 'L', 0.7], [4.780, 'R', 0.7]],
   jump_log: [[0.167, 'L', 0.6], [0.767, 'R', 1], [1.054, 'L', 0.6]],
   leap_gap: [[0.2, 'L', 0.7], [0.7, 'L', 1], [0.96, 'R', 0.9]],
   slide: [[0.4, 'L', 0.6], [0.833, 'L', 0.7], [1.09, 'R', 0.5]],
@@ -220,7 +221,7 @@ const EVENTS: Record<string, [number, Foot, number][]> = {
   turn_cut_L: [[0.267, 'R', 0.85]],
   turn_cut_R: [[0.267, 'L', 0.85]],
   stumble_land: [[0.067, 'R', 1], [0.267, 'L', 0.8], [0.56, 'R', 0.5]],
-  win_salute: [[0.23, 'R', 0.45], [0.5, 'L', 0.35], [0.83, 'R', 0.3], [1.63, 'R', 0.2], [1.8, 'L', 0.2], [1.97, 'R', 0.2]],
+  win_salute: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.100, 'R', 0.2], [2.300, 'L', 0.2], [2.500, 'R', 0.2], [2.700, 'L', 0.2]],
   win_leap: [[0.17, 'R', 0.6], [0.3, 'L', 0.8], [0.9, 'L', 1], [0.93, 'R', 0.8], [2.667, 'R', 0.2], [2.867, 'L', 0.2], [3.067, 'R', 0.2], [3.267, 'L', 0.2]],
   win_slide: [[0.13, 'R', 0.6], [0.27, 'L', 1], [1.03, 'R', 0.5], [1.23, 'L', 0.5], [2.067, 'R', 0.2], [2.267, 'L', 0.2], [2.467, 'R', 0.2], [2.667, 'L', 0.2]],
   fall_ledge: [[0.17, 'L', 0.9]],
@@ -662,8 +663,9 @@ export class Runner {
   private armVel = [0, 0];
   /** Per-stride variation: cosmetic, seeded, never tied to the round. */
   private vary = new Rng(0x5eed);
-  private varyA = [0, 0, 0, 0, 0];
-  private varyB = [0, 0, 0, 0, 0];
+  private varyA = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  private varyB = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  private varyW = 0;
   private varyT = 1;
   /** A catch step (stairs): time since it began, and which way the grade goes. */
   private catchT = -1;
@@ -739,7 +741,7 @@ export class Runner {
     const legacyFall = this.actions.get('fall');
     if (legacyFall) for (const k of ['fall_chasm', 'fall_gate', 'fall_rock']) if (!this.actions.has(k)) this.actions.set(k, legacyFall);
     // three sanitises node names ('upper_arm.L' → 'upper_armL').
-    for (const n of ['hips', 'spine', 'chest', 'neck', 'head', 'upper_armL', 'upper_armR', 'forearmL', 'forearmR', 'shoulderL', 'shoulderR', 'pack', 'scarf0', 'scarf1', 'scarf2', ...CLOTH, ...SOFT])
+    for (const n of ['hips', 'spine', 'chest', 'neck', 'head', 'upper_armL', 'upper_armR', 'forearmL', 'forearmR', 'handL', 'handR', 'shoulderL', 'shoulderR', 'pack', 'scarf0', 'scarf1', 'scarf2', ...CLOTH, ...SOFT])
       this.bones[n] = this.body.getObjectByName(n) as THREE.Bone | undefined;
     for (const s of ['L', 'R'] as const) {
       const f = this.feet[s];
@@ -1448,9 +1450,12 @@ export class Runner {
       }
     }
     const G = this.beatGain;
-    if (this.current === 'run') {
-      // No two strides alike: every stride eases toward fresh small offsets (head carriage, trunk
-      // twist and side bend, one arm a touch wider or higher).
+    // No two strides alike: every stride eases toward fresh small offsets. (Anim round 9: about twice as much, and
+    // through the whole upper body: how far the trunk leans and turns, each arm's swing, elbow and wrist on its own,
+    // the shoulders; and eased in and out with the run, where it switched on and off with it. Only from the waist up:
+    // the planted feet are the clip's own.)
+    this.varyW += ((this.current === 'run' ? Math.min(1, this.speed / 6) : 0) - this.varyW) * (1 - Math.exp(-dt * 6));
+    if (this.varyW > 0.01) {
       this.varyT += dt * this.cadence;
       if (this.varyT >= 1) {
         this.varyT = 0;
@@ -1458,12 +1463,19 @@ export class Runner {
         this.varyB = this.varyB.map(() => this.vary.range(-1, 1));
       }
       const u = smoothstep(0, 1, this.varyT);
-      const v = this.varyA.map((a, i) => a + (this.varyB[i]! - a) * u);
-      const w = Math.min(1, this.speed / 6);
-      this.rotate(b.head, 0.02 * v[0]! * w, 0.03 * v[1]! * w, 0.025 * v[2]! * w);
-      this.rotate(b.chest, 0, 0.025 * v[3]! * w, 0.02 * v[2]! * w);
-      this.rotate(b.upper_armL, -0.05 * v[4]! * w, 0, 0.03 * v[3]! * w);
-      this.rotate(b.upper_armR, 0.04 * v[4]! * w, 0, -0.03 * v[1]! * w);
+      const v = this.varyA.map((a, i) => (a + (this.varyB[i]! - a) * u) * this.varyW);
+      this.rotate(b.spine, 0.022 * v[5]!, 0, 0.015 * v[2]!);
+      this.rotate(b.chest, 0.012 * v[5]!, 0.04 * v[3]!, 0.022 * v[2]!);
+      this.rotate(b.neck, -0.02 * v[5]!, 0.02 * v[1]!, 0);
+      this.rotate(b.head, 0.03 * v[0]!, 0.04 * v[1]!, 0.028 * v[2]!);
+      this.rotate(b.shoulderL, 0, 0, 0.025 * v[6]!);
+      this.rotate(b.shoulderR, 0, 0, -0.025 * v[7]!);
+      this.rotate(b.upper_armL, -0.09 * v[4]!, 0, 0.035 * v[3]!);
+      this.rotate(b.upper_armR, 0.08 * v[8]!, 0, -0.035 * v[1]!);
+      this.rotate(b.forearmL, 0.1 * v[7]!, 0, 0);
+      this.rotate(b.forearmR, 0.1 * v[6]!, 0, 0);
+      this.rotate(b.handL, 0.09 * v[0]!, 0, 0);
+      this.rotate(b.handR, 0.09 * v[3]!, 0, 0);
     }
     if (Math.abs(this.stairW) > 0.005) {
       const up = Math.max(0, this.stairW) * 6;

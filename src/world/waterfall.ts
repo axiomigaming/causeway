@@ -78,12 +78,20 @@ export function makeWaterfallMaterial(): THREE.ShaderMaterial {
           float lip = smoothstep(0.9, 1.0, vUv.y);
           float a = edge * (0.32 + 0.5 * streak + 0.25 * ropes) + foot * 0.45;
           a *= mix(1.0, 0.55, vLayer) * (1.0 - lip * 0.5);
+          // World round 31 (the coordinator: a fall ended in a torn, hard white edge against the rocks):
+          // the sheet breaks up over its last stretch into the mist standing there, in ragged tongues.
+          a *= smoothstep(0.0, 0.3, vUv.y - 0.12 * n(vec2(x * 14.0, y * 0.5)));
           vec3 body = mix(vec3(0.3, 0.5, 0.48), vec3(0.2, 0.36, 0.36), vLayer);
-          vec3 white = vec3(0.96, 0.97, 0.93);
+          // (Unlit, so in a shaded gorge full white glowed like a lamp: a wet grey-white, the sun's glints on top.)
+          vec3 white = vec3(0.74, 0.79, 0.77);
           float w = clamp(smoothstep(0.35, 0.95, streak) * 0.8 + ropes * 0.35 + foot * 0.9, 0.0, 1.0);
           vec3 c = mix(body, white, w * mix(1.0, 0.6, vLayer));
           // Sun glints running down the sheet.
           c += vec3(1.0, 0.92, 0.75) * (pow(streak, 6.0) * 1.8 + back * 0.45) * (1.0 - vLayer * 0.6);
+          // (Beside the lens the masonry in front of it cuts it hard: dimmer and thinner there.)
+          float nearK = smoothstep(7.0, 24.0, length(vView));
+          c *= mix(0.72, 1.0, nearK);
+          a *= mix(0.75, 1.0, nearK);
           col = vec4(c, clamp(a, 0.0, 0.9));
         } else {
           // Spray: billows rising and spreading, densest low at the centre, gone at the rim.
@@ -92,11 +100,11 @@ export function makeWaterfallMaterial(): THREE.ShaderMaterial {
           float shape = smoothstep(1.0, 0.15, r);
           float billow = fbm(vec2(q.x * 3.0 + vSeed * 7.0, q.y * 2.5 - uTime * 0.9)) ;
           float b2 = fbm(vec2(q.x * 6.0 - uTime * 0.3, q.y * 5.0 - uTime * 1.6 + vSeed * 3.0));
-          float a = shape * smoothstep(0.3, 0.75, billow * 0.7 + b2 * 0.45) * 0.4;
+          float a = shape * smoothstep(0.3, 0.75, billow * 0.7 + b2 * 0.45) * 0.55;
           // World round 16: thin out toward the foot, where the card cuts into the stone or the water
           // (its densest band ended in a hard white line along the causeway's edge).
           a *= smoothstep(0.04, 0.3, q.y);
-          vec3 c = mix(vec3(0.85, 0.9, 0.9), vec3(1.0, 0.94, 0.82), back);
+          vec3 c = mix(vec3(0.7, 0.77, 0.76), vec3(1.0, 0.94, 0.82), back);
           c *= 0.92 + back * 0.3;
           col = vec4(c, a);
         }
@@ -155,8 +163,8 @@ export function makeFallsGeometry(falls: Waterfall[], waterLift: number, seed = 
     quadStrip(f.m, f.w * 1.18, f.h, -0.25, bow * 0.85, 12, 1, sd + 0.37);
     quadStrip(f.m, f.w, f.h, 0, bow, 16, 0, sd);
     // Spray at the foot: two crossed billows standing where the water lands.
-    const sw = Math.min(f.w * 2.0, 9);
-    const sh = Math.min(f.h * 0.45, 3.2) + 0.6;
+    const sw = Math.min(f.w * 2.4, 10);
+    const sh = Math.min(f.h * 0.5, 3.8) + 0.8;
     tmpV.set(0, -f.h, bow).applyMatrix4(f.m);
     const foot = tmpV.clone();
     for (let j = 0; j < 2; j++) {

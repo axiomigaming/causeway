@@ -46,6 +46,10 @@ varying vec3 vWetN;
 attribute float aHalf;
 varying vec3 vTileP;
 varying float vHalf;
+#endif
+#ifdef STONE_BLOCK
+attribute float aBlock;
+varying float vBlock;
 #endif`;
 
 const VERT = /* glsl */ `
@@ -62,6 +66,9 @@ const VERT = /* glsl */ `
     vTileP = position;
     vHalf = aHalf;
   #endif
+  #ifdef STONE_BLOCK
+    vBlock = aBlock;
+  #endif
 }`;
 
 const FRAG_PARS = /* glsl */ `
@@ -70,6 +77,18 @@ varying vec3 vWetN;
 #ifdef WET_EDGES
 varying vec3 vTileP;
 varying float vHalf;
+#endif
+#ifdef STONE_BLOCK
+// World round 31 (the coordinator: every block of the masonry wore the same mottle at the same scale):
+// each block (vertexBake.ts aBlock) has its own place and scale in the detail scan, and its own tone.
+varying float vBlock;
+vec3 blockRnd() { return fract(vec3(vBlock * 7.13, vBlock * 23.7 + 0.31, vBlock * 61.3 + 0.67)); }
+vec3 detailPos(vec3 p) {
+  vec3 r = blockRnd();
+  return p * mix(0.45, 1.7, r.y) + (r - 0.5) * 17.0;
+}
+#else
+#define detailPos(p) (p)
 #endif
 uniform float uCausticTime;
 uniform float uCausticStrength;
@@ -80,6 +99,10 @@ uniform vec4 uStoneRich;
 uniform float uStoneVar;
 // World round 29: a stone family's wet edges (set with its colour, read by the wet term's roughness).
 float famWet = 0.0;
+#ifdef WET_PUDDLES
+// (World round 31: how far a puddle covers the stone here; set in FRAG_WET, levels the normal.)
+float puddleK = 0.0;
+#endif
 // Iterated turbulence (after joltz0r's water shader): bright filaments that wander and merge.
 float causticAt(vec2 w, float t) {
   vec2 p = mod(w, 6.28318) - 250.0;
@@ -161,6 +184,10 @@ if (uDetail > 0.0 && uDetailReady > 0.0) {
   // as soft clay. The scan's grain carries more of the surface there: 1.8x inside 4 m, 1x from 9 m.
   float k = uDetail * DETAIL_AMP * (1.0 - smoothstep(14.0, 30.0, dist)) * (1.0 + 0.8 * (1.0 - smoothstep(4.0, 9.0, dist)));
   #endif
+  #ifdef STONE_BLOCK
+  // (Some blocks dressed smooth, some rough.)
+  k *= mix(0.4, 1.15, blockRnd().z);
+  #endif
   if (k > 0.0) {
     vec3 wn = vWetN;
     vec3 w = pow(abs(wn), vec3(4.0));
@@ -170,10 +197,11 @@ if (uDetail > 0.0 && uDetailReady > 0.0) {
     float fine = 1.0;
     vec4 b = dtTri(vWetPos * 0.37 + 0.37, w, wn);
     #else
-    vec4 a = dtTri(vWetPos * 0.8, w, wn);
+    vec3 dP = detailPos(vWetPos);
+    vec4 a = dtTri(dP * 0.8, w, wn);
     // A finer octave (offset so the two tiles never line up), faded before it shimmers.
     float fine = 1.0 - smoothstep(4.0, 10.0, dist);
-    vec4 b = dtTri(vWetPos * 2.9 + 0.37, w, wn);
+    vec4 b = dtTri(dP * 2.9 + 0.37, w, wn);
     #endif
     vec3 dw = a.xyz * 1.5 + b.xyz * 0.8 * fine;
     // World round 27 (the coordinator: a pier ~4 m from the lens still read blotchy and soft — the
@@ -185,7 +213,7 @@ if (uDetail > 0.0 && uDetailReady > 0.0) {
     #ifndef DETAIL_FAR
     finest = 1.0 - smoothstep(2.5, 6.0, dist);
     if (finest > 0.0) {
-      c3 = dtTri(vWetPos * 7.3 + 1.91, w, wn);
+      c3 = dtTri(dP * 7.3 + 1.91, w, wn);
       dw += c3.xyz * 0.6 * finest;
     }
     #endif
@@ -225,18 +253,19 @@ else if (uDetailLite > 0.0 && uDetailReady > 0.0) {
   if (k > 0.0) {
     vec3 an = abs(vWetN);
     vec3 s = sign(vWetN);
+    vec3 dP = detailPos(vWetPos);
     vec3 t;
     vec3 dw;
     if (an.x >= an.y && an.x >= an.z) {
-      t = texture2D(uDetailMap, vWetPos.zy * 1.4 + 0.37).rgb;
+      t = texture2D(uDetailMap, dP.zy * 1.4 + 0.37).rgb;
       vec2 a = t.rg * 2.0 - 1.0;
       dw = vec3(0.0, a.y, a.x * s.x);
     } else if (an.y >= an.z) {
-      t = texture2D(uDetailMap, vWetPos.xz * 1.4 + 0.37).rgb;
+      t = texture2D(uDetailMap, dP.xz * 1.4 + 0.37).rgb;
       vec2 a = t.rg * 2.0 - 1.0;
       dw = vec3(a.x * s.y, 0.0, a.y);
     } else {
-      t = texture2D(uDetailMap, vWetPos.xy * 1.4 + 0.37).rgb;
+      t = texture2D(uDetailMap, dP.xy * 1.4 + 0.37).rgb;
       vec2 a = t.rg * 2.0 - 1.0;
       dw = vec3(a.x * s.z, a.y, 0.0);
     }
@@ -245,6 +274,18 @@ else if (uDetailLite > 0.0 && uDetailReady > 0.0) {
     if (bl > 1e-4) normal = bn / bl;
     diffuseColor.rgb *= mix(1.0, 0.6 + 0.75 * t.b, min(1.0, k * 1.1));
   }
+}
+#elif defined(DETAIL_FAR)
+// World round 31, the lightest tier: the hero landmarks too (a fallen head thirty metres high stood as a
+// smooth clay form over a phone's way): one octave of the scan, ~5 m a tile, never faded.
+else if (uDetailLite > 0.0 && uDetailReady > 0.0) {
+  vec3 w = pow(abs(vWetN), vec3(6.0));
+  w /= max(w.x + w.y + w.z, 1e-4);
+  vec4 a = dtTri(vWetPos * 0.19, w, vWetN);
+  vec3 bn = normal + (mat3(viewMatrix) * a.xyz) * 1.3 * DETAIL_AMP;
+  float bl = length(bn);
+  if (bl > 1e-4) normal = bn / bl;
+  diffuseColor.rgb *= 0.5 + 0.85 * a.w;
 }
 #endif`;
 
@@ -260,6 +301,15 @@ const FRAG_SPEC_AA = /* glsl */ `
   float kernel = min(2.0 * variance, 0.18);
   roughnessFactor = sqrt(clamp(roughnessFactor * roughnessFactor + kernel, 0.0, 1.0));
 }`;
+
+/**
+ * World round 31: standing water lies level. The puddles took the gloss of water on the slab's own pitted
+ * normal, so a slab under one glittered like wet tar beside its dry neighbours, cut off at its joints.
+ */
+const FRAG_PUDDLE_LEVEL = /* glsl */ `
+#ifdef WET_PUDDLES
+if (puddleK > 0.0) normal = normalize(mix(normal, normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0)), 0.94 * puddleK));
+#endif`;
 
 const FRAG_WET = /* glsl */ `
 #ifdef WET_MOSS
@@ -333,6 +383,7 @@ if (vHalf > 0.0) {
     float rim = smoothstep(lvl - 0.08, lvl, pn) * up;
     diffuseColor.rgb *= mix(1.0, 0.8, rim) * mix(1.0, 0.55, pud);
     roughnessFactor = mix(mix(roughnessFactor, 0.4, rim * 0.6), 0.04, pud);
+    puddleK = pud;
   }
 #endif
 }`;
@@ -368,6 +419,16 @@ const FRAG_FAMILY = /* glsl */ `
   float wA = pdN(sp.xz * 0.23 + sp.y * vec2(0.17, -0.11));
   float wC = pdN(sp.xz * 0.9 - sp.y * 0.6 + 11.0);
   float wB = pdN(vec2((sp.x + sp.z) * 1.7, sp.y * 0.3) + 5.3);
+  #ifdef STONE_CALM
+  {
+    // World round 31: the carved stone's bake lays moss and bare stone in hard patches the size of a hand:
+    // across the broad face of a parapet two metres from the lens they read as camouflage, over its carving.
+    // Its dark and light drawn together about its middle tone, its green greyed.
+    float cl = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+    diffuseColor.rgb *= pow(0.085 / cl, 0.45);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.1, 1.0, 0.86), 0.4);
+  }
+  #endif
   float vary = uStoneVar * STONE_VAR;
   diffuseColor.rgb *= 1.0 + vary * ((wA - 0.5) * 0.38 + (wC - 0.5) * 0.16);
   diffuseColor.rgb *= 1.0 - vary * (1.0 - abs(vWetN.y)) * smoothstep(0.55, 0.82, wB) * smoothstep(0.3, 0.7, wA) * 0.3;
@@ -403,10 +464,19 @@ const FRAG_FAMILY = /* glsl */ `
     c *= 1.0 - 0.3 * famWet;
     diffuseColor.rgb = c;
   }
+  #ifdef STONE_BLOCK
+  {
+    // World round 31: each block its own stone: a tone, a lean to warm or cool, one in seven darker and
+    // damp, a paler fresh one now and then.
+    vec3 br = blockRnd();
+    float tone = mix(0.66, 1.2, br.x) * (br.z > 0.86 ? 0.72 : br.z < 0.1 ? 1.15 : 1.0);
+    diffuseColor.rgb *= tone * mix(vec3(0.92, 1.0, 1.05), vec3(1.09, 1.0, 0.88), br.y);
+  }
+  #endif
 }`;
 
 /** Patch a standard material (once). Chains any existing onBeforeCompile. */
-export function patchWetStone(m: THREE.Material, caustics = true, moss = false, detail = 0, puddles = false, edges = false, far = false, family = 1, vary = 1): void {
+export function patchWetStone(m: THREE.Material, caustics = true, moss = false, detail = 0, puddles = false, edges = false, far = false, family = 1, vary = 1, blocks = false, calm = false): void {
   const sm = m as THREE.MeshStandardMaterial;
   if (!sm.isMeshStandardMaterial || sm.userData.wetStone) return;
   sm.userData.wetStone = true;
@@ -422,6 +492,11 @@ export function patchWetStone(m: THREE.Material, caustics = true, moss = false, 
       shader.vertexShader = '#define WET_EDGES\n' + shader.vertexShader;
       shader.fragmentShader = '#define WET_EDGES\n' + shader.fragmentShader;
     }
+    if (calm) shader.fragmentShader = '#define STONE_CALM\n' + shader.fragmentShader;
+    if (blocks) {
+      shader.vertexShader = '#define STONE_BLOCK\n' + shader.vertexShader;
+      shader.fragmentShader = '#define STONE_BLOCK\n' + shader.fragmentShader;
+    }
     if (detail > 0) shader.fragmentShader = `#define DETAIL_AMP ${detail.toFixed(3)}\n` + shader.fragmentShader;
     const fam = family > 0 || vary > 0;
     if (fam) shader.fragmentShader = `#define STONE_FAMILY ${family.toFixed(3)}\n#define STONE_VAR ${vary.toFixed(3)}\n` + shader.fragmentShader;
@@ -431,11 +506,11 @@ export function patchWetStone(m: THREE.Material, caustics = true, moss = false, 
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>\n${fam ? FRAG_FAMILY : ''}`)
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}\n${detail > 0 ? DETAIL_PARS : ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${detail > 0 ? FRAG_DETAIL : ''}\n${FRAG_SPEC_AA}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${detail > 0 ? FRAG_DETAIL : ''}\n${puddles ? FRAG_PUDDLE_LEVEL : ''}\n${FRAG_SPEC_AA}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAG_WET}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${caustics ? FRAG_CAUSTIC : ''}`);
   };
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet28${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet31${blocks ? 'b' : ''}${calm ? 'q' : ''}${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
   sm.needsUpdate = true;
 }
 
@@ -695,59 +770,113 @@ export function lensKeepDepth(keep: { value: number }, foot: THREE.Vector2): THR
 }
 
 /**
- * World round 30: the cliff walls are unwrapped and baked properly now (blender/cliff_surface.py: one island
- * per sheet, ~31 texels/m on the faces, the beds, their laminae, joints and cracks cut into the relief and
- * the occlusion baked, no stretched streaks), so the round-29 patch that re-textured them near the lens —
- * its own strata over the atlas at half contrast, the baked normals two-thirds flattened — is gone: the
- * bake shows at every distance. What the atlas cannot hold is left to the shader: within ~10 m of the
- * lens a texel of it is magnified to several pixels, and there the stone takes the laminae a sandstone
- * has inside every bed (2-5 cm, along the world's level, wavering with the face) as a few hundredths of
- * value and a faint relief, faded out before they could shimmer. (The scan's triplanar grain, the detail
- * term, works the near normals as on the other stone.) Needs patchWetStone (its world position and
- * noise) on the same material.
+ * World round 31: the cliff faces in the world's light (they stand in their own shade most of the run).
+ * The atlas (blender/cliff_surface.py) holds the beds, blocks, joints and the baked occlusion; three terms
+ * on top, all cheap:
+ *  - sky fill (FRAG_CLIFF_FILL): a face in shade had only the hemisphere's 0.3-0.4 and the fill from
+ *    behind the lens, ~1/10 of the sun: the relief went to one flat brown. A dome of sky light on the
+ *    shading normal (normal map and detail included: ledges and up-facing steps brighter than the walls,
+ *    overhangs and undercuts darkest), its colour the hemisphere's sky warmed by the rock's own bounce,
+ *    with the albedo's contrast about the bake's middle tone steepened for it alone (the baked occlusion,
+ *    joints and partings read deeper; the proud faces lighter). Full where the face is in shade, a third
+ *    of it in sun (measured from the direct light the pixel already took).
+ *  - macro detail (FRAG_CLIFF_NORMAL): the scanned stone tile (detail_stone.webp) projected three ways
+ *    (sharp weights) at ~2.6 m a tile, out to ~45 m on every tier: grain and pitting at the scale the
+ *    atlas loses on a phone (1024 colour / 512 normal), relief in the normal and cavity in the albedo.
+ *    Within ~20 m a second, smaller tile at another offset joins it, so the repeat never lines up.
+ *  - the round-30 near laminae (horizontal partings every 2-5 cm, wavering) are gone: in the sun near the
+ *    lens they were the wood grain.
+ * Needs patchWetStone (world position, noise, the detail map) with detail > 0 on the same material.
  */
-const FRAG_CLIFF = /* glsl */ `
-{
+/** The bake's middle tone (linear luminance) the fill's contrast pivots on (the boulders' too). */
+export const CLIFF_MID = 0.09;
+/** The sky fill's gain over the hemisphere's sky (in shade) and how much of it stays in the sun. */
+export const CLIFF_FILL = { shade: 1.4, sun: 0.33, contrast: 0.45 };
+
+const FRAG_CLIFF_NORMAL = /* glsl */ `
+if (uDetailReady > 0.0) {
   float cd = length(vViewPosition);
-  float nk = 1.0 - smoothstep(4.0, 10.0, cd);
-  if (nk > 0.0) {
-    vec3 p = vWetPos;
-    float warp = (pdN(p.xz * 0.9 + 3.7) - 0.5) * 0.09 + (pdN(vec2(p.x + p.z, p.y) * 3.1) - 0.5) * 0.02;
-    float y = (p.y + warp) * 26.0;
-    float lam = abs(fract(y) - 0.5) * 2.0;
-    // (Laminae of uneven thickness: every few a stronger parting.)
-    float part = pdH(vec2(floor(y), 3.7));
-    float line = (1.0 - smoothstep(0.0, mix(0.18, 0.4, part), lam)) * mix(0.4, 1.0, step(0.7, part));
-    // (Only where the face is steep: a shelf's top is weathered over.)
-    float steep = 1.0 - smoothstep(0.45, 0.8, abs(vWetN.y));
-    diffuseColor.rgb *= 1.0 - 0.14 * line * nk * steep;
-    cliffNear = line * nk * steep;
+  float mk = 1.0 - smoothstep(30.0, 46.0, cd);
+  if (mk > 0.0) {
+    vec3 w = pow(abs(vWetN), vec3(6.0));
+    w /= max(w.x + w.y + w.z, 1e-4);
+    vec4 a = dtTri(vWetPos * 0.38 + 0.11, w, vWetN);
+    // (Nearer, a second tile a little smaller and offset: the first's repeat never lines up.)
+    float nk = 1.0 - smoothstep(10.0, 22.0, cd);
+    if (nk > 0.0) a = mix(a, (a + dtTri(vWetPos * 0.61 + 0.53, w, vWetN)) * 0.5, nk);
+    vec3 bn = normal + (mat3(viewMatrix) * a.xyz) * 0.9 * mk;
+    float bl = length(bn);
+    if (bl > 1e-4) normal = bn / bl;
+    diffuseColor.rgb *= mix(1.0, 0.55 + 0.8 * a.w, 0.8 * mk);
   }
 }`;
 
-/** The laminae as a faint relief: the normal tilted up or down across each parting. */
-const FRAG_CLIFF_NORMAL = /* glsl */ `
-if (cliffNear > 0.0) {
-  vec3 up = normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0));
-  vec3 bn = normal - up * 0.18 * cliffNear;
-  float bl = length(bn);
-  if (bl > 1e-4) normal = bn / bl;
-}`;
+/** The sky fill (see above). After the lights, before the occlusion map (the cliff has none). */
+const FRAG_CLIFF_FILL = /* glsl */ `
+#if NUM_HEMI_LIGHTS > 0
+{
+  vec3 wN = inverseTransformDirection(normal, viewMatrix);
+  vec3 alb = diffuseColor.rgb;
+  float al = max(dot(alb, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+  float lit = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722)) / al;
+  float shade = 1.0 - smoothstep(0.35, 1.4, lit);
+  float dome = 0.25 + 0.75 * pow(clamp(0.5 + 0.5 * wN.y, 0.0, 1.0), 1.6);
+  vec3 ca = alb * pow(clamp(al / ${CLIFF_MID.toFixed(3)}, 0.05, 4.0), ${CLIFF_FILL.contrast.toFixed(3)});
+  vec3 sky = hemisphereLights[0].skyColor;
+  float sl = dot(sky, vec3(0.2126, 0.7152, 0.0722));
+  sky = mix(sky, sl * vec3(1.12, 1.0, 0.86), 0.45);
+  reflectedLight.indirectDiffuse += ca * sky * RECIPROCAL_PI * dome * mix(${CLIFF_FILL.sun.toFixed(3)}, 1.0, shade) * ${CLIFF_FILL.shade.toFixed(3)};
+}
+#endif`;
 
-/** World round 30: the cliff's near laminae (see FRAG_CLIFF). After patchWetStone. */
+/** World round 31: the cliff faces' sky fill and macro detail (see above). After patchWetStone. */
 export function patchCliff(m: THREE.Material): void {
   const sm = m as THREE.MeshStandardMaterial;
   if (!sm.isMeshStandardMaterial || sm.userData.cliffRetex) return;
   sm.userData.cliffRetex = true;
+  // (The bake carries broken planes of 10-20 degrees now: at its own strength.)
+  sm.normalScale.set(1.15, 1.15);
   const prev = sm.onBeforeCompile;
   const prevKey = sm.customProgramCacheKey?.bind(sm);
   sm.onBeforeCompile = (shader, renderer) => {
     prev?.call(sm, shader, renderer);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nfloat cliffNear = 0.0;')
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAG_CLIFF}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_CLIFF_NORMAL}`);
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_CLIFF_NORMAL}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${FRAG_CLIFF_FILL}`);
   };
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|cliff30`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|cliff31`;
+  sm.needsUpdate = true;
+}
+
+/**
+ * World round 31 (the coordinator: a pale boulder at the cliffs' foot): the boulders are cut from the
+ * cliffs' own rock. Their scan bakes a pinkish grey, clean from top to foot: it leans to the cliffs'
+ * grey-tan at the texel's value, takes moss where a face looks up and rain-dark runs where it
+ * stands steep, and the shade's sky fill the cliffs have. After patchWetStone.
+ */
+const FRAG_ROCK = /* glsl */ `
+{
+  float rl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  diffuseColor.rgb = mix(diffuseColor.rgb, rl * vec3(1.12, 0.99, 0.82), 0.75) * 0.82;
+  vec3 rp = vWetPos;
+  float r1 = pdN(rp.xz * 0.8 + rp.y * 0.5), r2 = pdN(rp.xz * 3.7 - rp.y * 2.3 + 4.0);
+  float runs = (1.0 - abs(vWetN.y)) * smoothstep(0.5, 0.75, pdN(vec2((rp.x + rp.z) * 1.9, rp.y * 0.45) + 8.0));
+  diffuseColor.rgb *= 1.0 - 0.4 * runs;
+  float mo = smoothstep(0.3, 0.75, vWetN.y + (r2 - 0.5) * 0.5) * smoothstep(0.32, 0.55, r1 * 0.6 + r2 * 0.4);
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.035, 0.05, 0.016), vec3(0.09, 0.12, 0.035), r2) * (0.6 + 3.0 * rl), mo * 0.85);
+}`;
+export function patchRock(m: THREE.Material): void {
+  const sm = m as THREE.MeshStandardMaterial;
+  if (!sm.isMeshStandardMaterial || sm.userData.rock31) return;
+  sm.userData.rock31 = true;
+  const prev = sm.onBeforeCompile;
+  const prevKey = sm.customProgramCacheKey?.bind(sm);
+  sm.onBeforeCompile = (shader, renderer) => {
+    prev?.call(sm, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>', `${FRAG_ROCK}\n#include <roughnessmap_fragment>`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${FRAG_CLIFF_FILL}`);
+  };
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|rock31`;
   sm.needsUpdate = true;
 }

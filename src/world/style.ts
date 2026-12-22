@@ -45,7 +45,7 @@ export const STONES: StoneFamily[] = [
   // Pale cream limestone (the Yucatán's): bright, sun-bleached.
   { name: 'limestone', colour: [1.4, 1.35, 1.24], k: 0.9, rich: { contrast: 0.25, lichen: 0.45, moss: 0.3, wet: 0 } },
   // Grey-green greenstone (the Olmec's serpentine).
-  { name: 'greenstone', colour: [0.6, 0.86, 0.68], k: 0.95, rich: { contrast: 0.35, lichen: 0.4, moss: 0.35, wet: 0.2 } },
+  { name: 'greenstone', colour: [0.6, 0.86, 0.68], k: 0.95, rich: { contrast: 0.08, lichen: 0.3, moss: 0.35, wet: 0.15 } },
   // Red volcanic tezontle (Tenochtitlan's): oxblood and rust. (Light round: a flat salmon red over every
   // piece; broken up now by lichen, moss and deeper joints.)
   { name: 'tezontle', colour: [1.42, 0.46, 0.4], k: 0.9, rich: { contrast: 0.4, lichen: 0.6, moss: 0.45, wet: 0.2 } },
