@@ -926,7 +926,9 @@ export class Track {
       if (sec.lods) {
         // Far masonry: the simplified version once the section starts LOD_AT m ahead (or lies as far
         // behind); the full one nearer. The bound is a few centimetres: under a pixel at that range.
-        const far = !this.farLodOff && (sec.s0 > s + LOD_AT || sec.s0 + sec.len < s - LOD_AT);
+        // (perf round 9b: nearer on the lightest tier, whose frame is smaller: ~5 cm there is about a pixel.)
+        const at = this.density.scenery < 0.5 ? 46 : LOD_AT;
+        const far = !this.farLodOff && (sec.s0 > s + at || sec.s0 + sec.len < s - at);
         for (const m of sec.lods) m.geometry = far ? m.userData.lod : m.userData.full;
       }
       if (!sec.grit) continue;
