@@ -400,11 +400,12 @@ export class Water {
 // ------------------------------------------------------------------ foam
 /**
  * Foam where stone meets water. Strips run 4 m along −Z from the origin, their inner edge
- * (uv.x = 0) against the stone at x = 0 and fading out by x = 1.3; rings have their inner
+ * (uv.x = 0) against the stone at x = 0 and the foam fading out by x = 1.3 (uv.x = 1); rings have their inner
  * edge at r = 0.55 of a unit radius. One additive-free, fogged shader animates both.
  */
 export function makeFoamStrip(): THREE.BufferGeometry {
-  const g = new THREE.PlaneGeometry(1.3, 4, 3, 8).rotateX(-Math.PI / 2).translate(0.65, 0, -2);
+  // (World round 31: 2.6 m wide, the foam on its first 1.3 m; the rest is the stone's shade on the water.)
+  const g = new THREE.PlaneGeometry(2.6, 4, 4, 8).rotateX(-Math.PI / 2).translate(1.3, 0, -2);
   const pos = g.getAttribute('position') as THREE.BufferAttribute;
   const uv = g.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / 1.3, -pos.getZ(i) / 4);
@@ -417,8 +418,8 @@ export function makeFoamRing(): THREE.BufferGeometry {
   const uv = g.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const r = Math.hypot(pos.getX(i), pos.getZ(i));
-    // (v = 0.5 all round: the shader fades a strip's two ends by v, and a ring has none.)
-    uv.setXY(i, (r - 0.5) / 0.5, 0.5);
+    // (v = -1 all round marks a ring: the shader fades a strip's two ends by v, and a ring has none.)
+    uv.setXY(i, (r - 0.5) / 0.5, -1);
   }
   return g;
 }
@@ -512,7 +513,7 @@ export function makeFoamMaterial(): THREE.ShaderMaterial {
           vec2 lq = vec2(dq.x * uDryA.z - dq.y * uDryA.w, dq.x * uDryA.w + dq.y * uDryA.z);
           if (abs(lq.x) < uDryB.x && abs(lq.y) < uDryB.y) discard;
         }
-        float e = clamp(vUv.x, 0.0, 1.0);
+        float e = max(vUv.x, 0.0);
         vec2 p = vW.xz;
         float nz = n(p * 2.3 + vec2(uTime * 0.35, -uTime * 0.2)) * 0.6 + n(p * 6.1 - uTime * 0.5) * 0.4;
         // A lapping line that swells out from the stone and back.
@@ -523,9 +524,20 @@ export function makeFoamMaterial(): THREE.ShaderMaterial {
         float lace = smoothstep(0.5, 0.8, nz) * exp(-e * 2.5);
         // Round 19: broken up, and faded at a strip's two ends and soft against the stone: a strip
         // left beside open water (its stone gone, or a short course) read as a hard pale slab.
-        float ends = smoothstep(0.0, 0.2, vUv.y) * smoothstep(1.0, 0.8, vUv.y);
+        bool ring = vUv.y < -0.5;
+        float ends = ring ? 1.0 : smoothstep(0.0, 0.2, vUv.y) * smoothstep(1.0, 0.8, vUv.y);
         float a = clamp(hug * smoothstep(0.25, 0.75, nz) * 0.8 + line * 0.4 + lace * 0.35, 0.0, 1.0) * smoothstep(1.0, 0.7, e) * smoothstep(0.0, 0.2, e + 0.04) * ends;
-        gl_FragColor = vec4(vec3(0.9, 0.95, 0.92), a * 0.85);
+        // (Unlit, and most of it lies in the masonry's own shade: at 0.9 a patch between two rocks shone
+        // white. And thinner beside the lens, where a gap in the rubble looks down on several layers of it.)
+        float nearK = smoothstep(6.0, 16.0, distance(vW, cameraPosition));
+        a *= 0.75 * mix(0.45, 1.0, nearK);
+        // World round 31: the stone's own shade and dark reflection on the water at its foot, under the
+        // foam: the open sky's bright clouds were mirrored right up to the masonry, and through a gap in
+        // the parapet a scrap of them read as a white shard lying on the rocks.
+        float shade = ring ? 0.5 * smoothstep(1.0, 0.15, e) : 0.72 * exp(-e * 0.7) * smoothstep(2.0, 1.1, e) * ends;
+        float al = a + shade * (1.0 - a);
+        vec3 fc = mix(vec3(0.02, 0.07, 0.07), vec3(0.66, 0.73, 0.7) * mix(0.6, 1.0, nearK), a / max(al, 1e-3));
+        gl_FragColor = vec4(fc, al);
         #include <fog_fragment>
       }`,
   });

@@ -7,7 +7,9 @@ import * as THREE from 'three';
  *  - sunlight through the leaves: looking toward the sun, leaves glow yellow-green;
  *  - large-scale colour drift across the jungle (fresher, yellower, bluer patches), so repeated
  *    clumps never read as copies;
- *  - a little darkening low in each plant (the inside of a mass is in its own shade).
+ *  - depth (world round 31; the coordinator: the bushes were flat mustard cut-outs): the inside of a mass
+ *    stands in its own shade (vertexBake.ts `aDeep`: how much sky reaches each leaf through the rest),
+ *    sunlight comes through the thin outer leaves only, and the sky's light through every leaf's back.
  */
 export const foliageUniforms = {
   uLeafTrans: { value: 1 },
@@ -46,13 +48,14 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
     shader.uniforms.uLeafEdge = foliageUniforms.uLeafEdge;
     shader.uniforms.uLeafSoft = foliageUniforms.uLeafSoft;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLeafW;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvLeafW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float aDeep;\nvarying float vOpen;\nvarying vec3 vLeafW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvOpen = 1.0 - aDeep;\nvLeafW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         varying vec3 vLeafW;
+        varying float vOpen;
         uniform float uLeafTrans;
         uniform float uLeafEdge;
         uniform float uLeafSoft;
@@ -72,6 +75,11 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
         `#include <color_fragment>
         {
           float lv = leafN(vLeafW.xz * 0.11) * 0.65 + leafN(vLeafW.xz * 0.37 + 7.0) * 0.35;
+          // World round 31 (the coordinator: a world's season turned every bush into one flat mustard
+          // patch): the season (the material's colour) takes each plant to its own degree, some still
+          // green, and the outer leaves of a plant before its inner ones.
+          float turn = smoothstep(0.3, 0.75, leafN(vLeafW.xz * 0.22 + 5.0) * 0.55 + leafN(vLeafW.xz * 0.8 + vLeafW.y * 0.6) * 0.25 + leafN(vLeafW.xz * 2.7 + vLeafW.y * 2.1) * 0.2);
+          diffuseColor.rgb *= mix(vec3(0.84, 0.9, 0.76), diffuse, turn * mix(0.55, 1.0, smoothstep(0.5, 0.95, vOpen))) / max(diffuse, vec3(1e-3));
           diffuseColor.rgb *= mix(vec3(0.7, 0.8, 0.72), vec3(0.95, 0.9, 0.66), lv);
           // World round 27: and each plant its own (a ~1.3 m cell): side by side, two copies of one fern
           // or grass tuft were the same green, leaf for leaf — older and darker, fresher and yellower.
@@ -82,6 +90,9 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
           // The atlas is painted bright (it reads under Blender's soft sky); under a sun of 13 a fern
           // facing it went to white. Bring it into the stone's albedo range.
           diffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.15)) * 0.8;
+          // The inside of the mass: darker and greener (light that came through other leaves).
+          float open = smoothstep(0.4, 0.95, vOpen);
+          diffuseColor.rgb *= mix(vec3(0.46, 0.55, 0.38), vec3(1.1, 1.09, 1.04), open);
         }`,
       )
       .replace(
@@ -104,7 +115,7 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
           }
           #endif
           diffuseColor.a = mix(diffuseColor.a, smoothstep(0.22, 0.55, diffuseColor.a), leafFar);
-          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.82, 0.7), leafFar);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.92, 0.82), leafFar);
         }
         #if defined(USE_ALPHATEST) && !defined(ALPHA_TO_COVERAGE)
         if (uLeafSoft > 0.5) {
@@ -159,7 +170,7 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
           // The side of a mass turned from the sun is in its own shade (the fill light behind the lens
           // would otherwise flatten every backlit bush to a pale card); its rim glows instead (below).
           float toSun = dot(normal, normalize((viewMatrix * vec4(fogSunDir, 0.0)).xyz));
-          diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(-0.6, 0.5, toSun));
+          diffuseColor.rgb *= mix(0.72, 1.0, smoothstep(-0.6, 0.5, toSun));
           #endif
         }`,
       )
@@ -172,19 +183,33 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
         material.specularF90 *= 0.12;`,
       )
       .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        #if NUM_HEMI_LIGHTS > 0
+        // World round 31 (the coordinator: the undersides and far crowns of the big trees were near-black
+        // blobs): a leaf is thin. What the sky lays on its top comes through to its underside, yellower:
+        // under a crown the leaves glow green, they do not go dark.
+        {
+          vec3 lw = inverseTransformDirection(normal, viewMatrix);
+          float under = clamp(0.62 - 0.5 * lw.y, 0.0, 1.0);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.05, 1.15, 0.62) * dot(hemisphereLights[0].skyColor, vec3(0.3333)) * RECIPROCAL_PI * under * mix(0.9, 2.0, smoothstep(0.3, 0.9, vOpen));
+        }
+        #endif`,
+      )
+      .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         #ifdef USE_FOG
         {
           vec3 toFrag = normalize(vLeafW - cameraPosition);
           float into = max(dot(toFrag, fogSunDir), 0.0);
-          float trans = pow(into, 6.0) * 0.45;
+          float trans = pow(into, 6.0) * 0.45 * mix(0.15, 1.25, smoothstep(0.5, 0.95, vOpen));
           totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.95, 0.55) * trans * uLeafTrans;
         }
         #endif`,
       );
   };
   const prevKey = sm.customProgramCacheKey?.bind(sm);
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|leaf5`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|leaf31`;
   sm.needsUpdate = true;
 }

@@ -13,9 +13,10 @@ import { LOOKS, type Look } from './look';
 import { foamTime, makeFoamMaterial, makeFoamRing, makeFoamStrip, patchDryClip } from './water';
 import { fallFeet, makeFallsGeometry, makeWaterfallMaterial } from './waterfall';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
-import { causticUniforms, ensureDetailMap, patchBark, patchCliff, patchLensKeep, patchNearFade, patchWetStone, updateCaustics } from './caustics';
+import { causticUniforms, ensureDetailMap, patchBark, patchCliff, patchLensKeep, patchNearFade, patchRock, patchWetStone, updateCaustics } from './caustics';
 import { upgradeLeafMaterial } from './foliage';
 import { bakeGrain, placeGrain } from './grain';
+import { bakeVertices, placeBlocks } from './vertexBake';
 import { makeLilyMaterial, makeMossMaterial } from './moss';
 import { atmosphereUniforms, setSkyDeep, setSkyStyle } from './atmosphere';
 import { qaHas, qaParam, qaWorldSeed } from './qa';
@@ -584,6 +585,7 @@ export class Track {
       const key = `${this.kit.matOf.get(pl.piece)!}|${merged}`;
       const c = g.clone().applyMatrix4(pl.m);
       placeGrain(c, pl.m);
+      placeBlocks(c, pl.m);
       // World round 24: the paving tiles' `aHalf` (TileSystem sets it on the kit's shared geometry) is
       // meaningful only in a tile's own frame. On a slab placed as a prop (the overgrown plaza's court,
       // the lower terrace) the position is the section's, |x| ≥ 4 m, so the parapet strip's grime, moss
@@ -1283,16 +1285,17 @@ function stageKit(kit: Kit): void {
     const natural = key === 'rock' || key === 'cliff';
     const family = key === 'wood' ? 0 : natural ? 0.45 : 1;
     const vary = key === 'wood' ? 0 : natural ? 0.6 : 1;
-    if (m) patchWetStone(m, key !== 'floor', natural, detail, key === 'floor', key === 'floor', false, family, vary);
+    if (m) patchWetStone(m, key !== 'floor', natural, detail, key === 'floor', key === 'floor', false, family, vary, key === 'stoneA' || key === 'stoneB' || key === 'glyph', key === 'glyph');
     // (World round 29: the cliff faces re-textured near the lens: see caustics.ts FRAG_CLIFF.)
     if (m && key === 'cliff') patchCliff(m);
+    if (m && key === 'rock') patchRock(m);
   }
-  // World round 30: the re-baked cliff (blender/cliff_surface.py) in the world's light: its faces stand in
-  // their own shade most of the run, and at the bake's value (~0.12 linear) they went near black there.
+  // World round 31: the re-baked cliff (blender/cliff_surface.py: a true 0.13 at the median, grey-tan) beside
+  // the masonry's pale stones: a shade darker and warmer, weathered rock behind dressed blocks.
   const cliff = kit.mat.get('cliff') as THREE.MeshStandardMaterial | undefined;
-  if (cliff && !cliff.userData.lifted) {
-    cliff.userData.lifted = true;
-    cliff.color.multiplyScalar(1.25);
+  if (cliff && !cliff.userData.toned) {
+    cliff.userData.toned = true;
+    cliff.color.multiply(new THREE.Color(0.74, 0.68, 0.59));
   }
   // World round 16: the bark scan bakes very dark (mean albedo ≈ 0.016 linear, a quarter of real bark):
   // in the shade of a canopy the giant roots and trunks went flat black. Lift it to ~0.065 (dark bark).
@@ -1304,6 +1307,8 @@ function stageKit(kit: Kit): void {
   // World round 23: real furrows on the near bark (the giant roots arch right beside the camera).
   // (World round 29: along each root, log and limb: see grain.ts.)
   bakeGrain(kit);
+  // World round 31: which block each vertex of the masonry is of, and how deep in its mass each leaf.
+  bakeVertices(kit);
   if (bark) patchBark(bark);
   // (World round 30: and a piece of it may dissolve at the lens — the jump log once cleared: obstacles.ts.)
   if (bark) patchLensKeep(bark);

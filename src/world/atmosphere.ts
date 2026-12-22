@@ -252,8 +252,12 @@ float skyF(vec2 p) { float v = 0.0, a = 0.5; for (int k = 0; k < 5; k++) { v += 
           // (Round 23: balanced — a flat grey wash took the far layer's depth and colour: the land's
           // haze is held a touch darker than the sky's, so the far bank still stands off the sky behind
           // it, and the crowns keep part of their own green.)
-          float hzLand = clamp(1.0 - exp(-skyHaze.w * 300.0), 0.0, 0.42) * land;
+          // (Light round: up to 0.62 in thick air — under the storm's slate sky the crowns were still black cut-outs.)
+          float hzLand = clamp(1.0 - exp(-skyHaze.w * 300.0), 0.0, mix(0.42, 0.62, smoothstep(0.0024, 0.0036, skyHaze.w))) * land;
           vec3 hzCol = mix(skyHaze.rgb, skyHaze.rgb * 0.86, land);
+          // (Light round: the look's tint multiplies the whole sky further down, the haze on it included, so
+          // under a dark tint the far land went blacker than the fogged world in front of it: taken out here.)
+          hzCol /= max(skyLook.xyz, vec3(0.45));
           vec3 texChroma = texColor.rgb - vec3(skyL);
           float hzA = max(hz, hzLand);
           texColor.rgb = mix(texColor.rgb, hzCol, hzA) + texChroma * hzLand * 0.55;

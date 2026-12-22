@@ -1459,6 +1459,8 @@ const BUILDERS = {
         for (const z of [0, -4]) b.place('foundation_0', side * (PATH_HALF + 0.42), 0, z, 0);
         b.wall('wall_tall_' + b.rng.int(0, 1), side, 5.6, 0, 0);
         b.wall('wall_tall_' + b.rng.int(0, 1), side, 5.6, 0, -4);
+        // (World round 31: and under what stands out past it, up to its foot.)
+        b.place('foundation_0', side * (PATH_HALF + 1.3), 0.24, 0.6);
         if (b.variant % 2 === 0) b.place(side < 0 ? 'guardian_0' : b.rng.pick(['guardian_0', 'guardian_1']), side * 3.55, 0, -0.9, faceIn(side, 1.4), 0.78);
         else b.place('stele_1', side * 3.3, 0, -0.6, side * -0.2);
         b.place(`bush_${b.rng.int(0, 3)}`, side * 4.8, 5.0, -2, 0, 1.2);
@@ -1901,7 +1903,10 @@ const BUILDERS = {
             continue;
           }
           b.wall('foundation_1', side, PATH_HALF + 0.42, 0, z);
-          b.foam(side, PATH_HALF + 0.84, z);
+          // World round 31: a second footing beyond the first, up to the way's level: the plinth is wider than
+          // the one, and stood out over it with a hand's breadth of air beneath.
+          b.place('foundation_0', side * (PATH_HALF + 1.16), 0.24, z);
+          b.foam(side, PATH_HALF + 1.6, z);
           b.edgeRubble(side, z);
           const broken = b.rng.chance(0.3);
           b.place(broken ? 'guardian_1' : 'guardian_0', side * (PATH_HALF + 0.95), 0, z - 2, faceIn(side, 0.9), b.rng.range(0.62, 0.7));

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Kit } from './assets';
 import { frameMatrix, type Path } from './path';
 import { PATH_HALF } from './sections';
-import { lensKeepClone } from './caustics';
+import { lensKeepClone, lensKeepDepth } from './caustics';
 
 /**
  * Round 11: obstacle props for the obstacle director (FX). The world owns their geometry; the director
@@ -48,9 +48,9 @@ const _e = new THREE.Vector3();
  *    to vault, knee high on him), its length as modelled; the jump clip clears it by more. (Not thinner:
  *    the desktop chase rides min(5 x its top, its top + 2.3 m) over the way (game.ts): below a 0.575 m top
  *    the lens comes down with it and the log is no smaller in the frame.)
- *  - once he is past it, the log dissolves as it nears the lens (a dither, see caustics.ts
- *    patchLensKeep): gone by the time it would fill the frame's foot. Only the log: its fern, its
- *    moss and every other piece stay, and its shadow stays on the slabs.
+ *  - once he is past it, the log fades out as it nears the lens (blended, see caustics.ts
+ *    patchLensKeep), its shadow with it: gone by the time it would fill the frame's foot. Its fern,
+ *    which grows from the slabs, and every other piece stay.
  */
 export const LOG_GIRTH = 0.75;
 /** The trunk's underside in log_fallen_0 (y, m): it stays on the slabs when the girth is scaled. */
@@ -64,6 +64,21 @@ const LOG_FOOT = -0.05;
  * from a phone's, 2.6-3.1 and 2.0-2.3 m. It leaves the frame ~2 m past.)
  */
 export const LOG_FADE = { behind: [-0.8, 0.2] as const, near: [5.0, 3.8] as const };
+/**
+ * World round 31 (the coordinator: on a phone the slide's lintel stood at 27-29 % of the frame's height
+ * over his head and across the multiplier). The lens ducks under it with him, so only the piece itself can
+ * give the room back: its depth 0.77 m -> 0.45 m (the carved face at 0.6, the broken cornice on top at
+ * half: see slimLintel), its breadth along the route 0.93 -> 0.65 m (its underside, seen from below), its
+ * jambs slimmer, nothing hanging from it over the way, and its underside 1.32 -> 1.52 m up: still
+ * under a running man's chin (the slide clears 1.05 m). The height to pass under that the director and the
+ * lens are given stays at LINTEL_PASS, as does its span along the route: the slide's window is as it was,
+ * and the 20 cm go to the gap over the lens.
+ */
+export const LINTEL_Y = 1.52;
+export const LINTEL_PASS = 1.32;
+const LINTEL_FACE = 0.62;
+const slimY = (y: number) => (y <= LINTEL_FACE ? y * 0.6 : LINTEL_FACE * 0.6 + (y - LINTEL_FACE) * 0.5);
+export const LINTEL_DEPTH = slimY(0.77);
 const smooth = (x: number, a: number, b: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -91,6 +106,18 @@ export class Obstacles {
       this.bounds.set(piece, b);
     }
     return b;
+  }
+
+  /** beam_lintel_0 at LINTEL_DEPTH: its carved face and its cornice each drawn in by their own share. */
+  private slim: THREE.BufferGeometry | null = null;
+  private slimLintel(): THREE.BufferGeometry {
+    if (!this.slim) {
+      const g = this.kit.geo.get('beam_lintel_0')!.clone();
+      const pos = g.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) pos.setY(i, slimY(pos.getY(i)));
+      this.slim = g;
+    }
+    return this.slim;
   }
 
   /** A kit piece as its own mesh, its long axis (`axis` of its geometry) laid along local x. */
@@ -146,7 +173,7 @@ export class Obstacles {
     const piece = ['pillar_0', 'pillar_1', 'pillar_2'].find((p) => this.kit.geo.has(p));
     const b = piece ? this.box(piece) : null;
     if (!member || !piece || !b) return;
-    const sc = 0.8;
+    const sc = 0.66;
     const half = 0.5 * Math.max(b.max.x - b.min.x, b.max.z - b.min.z) * sc * 0.75;
     const pos = member.geometry.getAttribute('position') as THREE.BufferAttribute;
     // The member's underside over the pier's top (widened until it finds the member's vertices).
@@ -187,8 +214,23 @@ export class Obstacles {
   }
 
   /**
-   * World round 30: the mesh draws with its own clone of its material, whose opacity is set from the
-   * lens just before each draw (LOG_FADE). Same program as the shared material: no compile, no extra call.
+   * The programs a fading piece needs (its blended material's), on a mesh that is never drawn: the game
+   * compiles every material in the scene while it loads, so the first log does not hitch.
+   */
+  private warm: THREE.Mesh | null = null;
+  private warmFade(): void {
+    const base = this.kit.mat.get(this.kit.matOf.get('log_fallen_0') ?? '');
+    const g = this.kit.geo.get('log_fallen_0');
+    if (this.warm || !g || !base?.userData.lensKeepPatched) return;
+    this.warm = new THREE.Mesh(g, lensKeepClone(base));
+    this.warm.name = 'obstacle_warm';
+    this.warm.visible = false;
+    this.parent.add(this.warm);
+  }
+
+  /**
+   * World rounds 30-31: the mesh draws with its own clone of its material, whose opacity is set from the
+   * lens just before each draw (LOG_FADE), and throws a shadow that thins with it.
    */
   private lensFade(mesh: THREE.Mesh, sAt: number): void {
     const base = mesh.material as THREE.Material;
@@ -197,7 +239,9 @@ export class Obstacles {
     const keep = mat.userData.lensKeep as { value: number };
     mesh.material = mat;
     mesh.userData.ownMaterial = true;
-    mesh.onBeforeRender = (_r, _s, camera) => {
+    const depth = lensKeepDepth(keep, new THREE.Vector2(LOG_FOOT, (mesh.userData.centre as THREE.Vector3).z));
+    mesh.customDepthMaterial = depth;
+    const set = (camera: THREE.Camera) => {
       const behind = smooth(this.runS - sAt, LOG_FADE.behind[0], LOG_FADE.behind[1]);
       if (behind <= 0) {
         keep.value = 1;
@@ -207,6 +251,9 @@ export class Obstacles {
       const d = _c.distanceTo(_e.setFromMatrixPosition(camera.matrixWorld));
       keep.value = 1 - behind * smooth(d, LOG_FADE.near[0], LOG_FADE.near[1]);
     };
+    mesh.onBeforeRender = (_r, _s, camera) => set(camera);
+    // (The shadow pass runs first; it is handed the frame's own camera.)
+    mesh.onBeforeShadow = (_r, _o, camera) => set(camera);
   }
 
   /** Place an obstacle across the route at arc length `s`. `seed` varies its dressing (cosmetic). */
@@ -235,7 +282,8 @@ export class Obstacles {
           this.laid.push({ y: atGirth(0.37), thick: 0.84 * k, tilt: 0 });
         } else this.lay(root, 'jungle_0_trunk', 'y', W + 1.4, 0.75, _v.set(0, 0.33, 0), (r(1) - 0.5) * 0.06, r(2) * 6.28);
         this.piece(root, `fern_${r(3) < 0.5 ? 0 : 1}`, -PATH_HALF + 0.3, 0, 0.5, r(4) * 6.28, 0.7);
-        this.piece(root, 'moss_2', PATH_HALF * (r(5) - 0.5), atGirth(0.62), 0, r(6) * 6.28, 0.6);
+        // (World round 31: no moss cushion laid on the log: the trunk's own bark is mossy on top, and the
+        // cushion was left hanging in the air when the log faded.)
         break;
       }
       case 'pillar': {
@@ -246,36 +294,39 @@ export class Obstacles {
         break;
       }
       case 'beam': {
-        // A cracked lintel still lying on its two jambs at the parapets: 1.3 m under it.
+        // A cracked lintel still lying on its two jambs at the parapets: 1.5 m under it.
         action = 'slide';
         let member: THREE.Mesh | null;
         if (this.kit.geo.has('beam_lintel_0')) {
-          // The carved lintel (beam_lintel_0, 0.62 m deep, underside at its origin) across the posts.
+          // The carved lintel (beam_lintel_0, 0.77 m deep with its cornice, underside at its origin) across
+          // the posts, slimmed to LINTEL_DEPTH.
           const tilt = (r(4) - 0.5) * 0.06;
-          const m = new THREE.Matrix4().compose(new THREE.Vector3(0, 1.32, 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), tilt), new THREE.Vector3(1, 1, 1));
-          member = this.mesh('beam_lintel_0', this.kit.geo.get('beam_lintel_0')!, m);
+          const m = new THREE.Matrix4().compose(new THREE.Vector3(0, LINTEL_Y, 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), tilt), new THREE.Vector3(1, 1, 0.7));
+          member = this.mesh('beam_lintel_0', this.slimLintel(), m);
+          // (The director drops it, about this centre, until the centre is 0.4 m up: the centre a lintel of
+          // the modelled depth would have, so the slim one also comes to rest on the slabs.)
+          (member.userData.centre as THREE.Vector3).y += 0.4 - LINTEL_DEPTH / 2;
           root.add(member);
-          this.laid.push({ y: 1.32 + 0.38, thick: 0.76, tilt });
-        } else member = this.lay(root, 'column_fallen_1', 'z', W + 0.8, 0.6, _v.set(0, 1.62, 0), (r(4) - 0.5) * 0.08, r(5) * 6.28);
+          // (The height to pass under, not the piece's own underside: see LINTEL_Y.)
+          this.laid.push({ y: LINTEL_PASS + LINTEL_DEPTH / 2, thick: LINTEL_DEPTH, tilt });
+        } else member = this.lay(root, 'column_fallen_1', 'z', W + 0.8, 0.5, _v.set(0, LINTEL_Y + 0.25, 0), (r(4) - 0.5) * 0.08, r(5) * 6.28);
         // (World round 28, the critic: a statue held one end, the other hung well above a squat stump
         // under it. The jambs are whole piers standing on the way's edge up to the lintel's underside,
         // squared to it, so each end visibly bears on one.)
         for (const sd of [-1, 1]) this.bearer(root, member, sd * (PATH_HALF + 0.45), r(1 + sd));
-        this.piece(root, 'vines_2', 0.4, 1.4, 0, 0, [0.6, 0.35, 0.6]);
         break;
       }
       case 'bough': {
         // A whole trunk fallen across the way and caught on two ruined piers at the parapets, leaning:
-        // 1.2 m under its low side, its crown spilling over the far parapet.
+        // 1.3 m under its low side, its crown spilling over the far parapet.
         action = 'slide';
         const side = r(1) < 0.5 ? -1 : 1;
         const tilt = side * 0.16;
         // (Its crown end on the crown's side: on the left its root flare lay under the leaves.)
-        const trunk = this.lay(root, 'jungle_1_trunk', 'y', W + 3, 0.7, _v.set(0, 1.95, 0), tilt, r(2) * 6.28, side < 0);
+        const trunk = this.lay(root, 'jungle_1_trunk', 'y', W + 3, 0.56, _v.set(0, 1.93, 0), tilt, r(2) * 6.28, side < 0);
         // (World round 28: it lay on nothing — both ends in the air past the parapets.)
         for (const sd of [-1, 1]) this.bearer(root, trunk, sd * (PATH_HALF + 0.45), r(6 + sd));
         this.piece(root, `bush_${Math.floor(r(3) * 4)}`, side * (PATH_HALF + 2.2), 2.4, 0, r(4) * 6.28, 1.1);
-        this.piece(root, 'vines_1', -side * 0.6, 1.9, 0, 0, [0.6, 0.4, 0.6]);
         break;
       }
     }
@@ -316,6 +367,7 @@ export class Obstacles {
     for (const c of o.root.children as THREE.Mesh[]) {
       c.geometry.dispose();
       if (c.userData.ownMaterial) (c.material as THREE.Material).dispose();
+      c.customDepthMaterial?.dispose();
     }
   }
 
@@ -326,6 +378,7 @@ export class Obstacles {
 
   clear(): void {
     for (const o of [...this.list]) this.remove(o);
+    this.warmFade();
   }
 
   /** Obstacles overlapping [sFrom, sTo]. */

@@ -176,6 +176,20 @@ def cliff_wall(name, seed, length=24.0, height=20.0, depth=7.0, res=0.72):
             vary = 0.9 + 0.2 * noise.noise(Vector((l.vert.co.y * 0.15, sb * 1.7, seed)))
             k = (0.55 + 0.45 * min(1.0, max(0.0, (z + 0.5) / 2.5))) * vary
             l[cl] = (c[0] * k, c[1] * k, c[2] * k, 1)
+    # World round 31: each vertex's place in the beds the relief was built from — `bed_zi` the big beds'
+    # coordinate (_strata: its integer part the bed, its fraction the height within it, the undercut at
+    # its foot), `sub_zi` the thin beds' (_sub_beds) — so the surface's strata (cliff_surface.material)
+    # break where the face's own ledges and steps do. Smooth in z between the vertices, so a triangle
+    # interpolates them. Point attributes for the bake only (export_glb leaves attributes out).
+    bz = bm.verts.layers.float.new("bed_zi")
+    szl = bm.verts.layers.float.new("sub_zi")
+    for v in bm.verts:
+        z = v.co.z
+        v[bz] = z / 2.3 + 0.35 * noise.noise(Vector((seed * 0.7, z * 0.05, 1.3)))
+        k = _sub_bed(subs, z)
+        lo = subs[k - 1] if k > 0 else -4.0
+        hi = subs[k] if k < len(subs) else lo + 1.0
+        v[szl] = k + (z - lo) / max(hi - lo, 1e-3)
     # (Sharper creases: at 55 degrees the beds' breaks were smoothed into soft folds.)
     ob = finish_obj(name, bm, 32)
     return ob, ledges, pre
