@@ -87,7 +87,9 @@ for (const v of VIEWS.filter((x) => !views || views.split(',').includes(x.name))
       g.duckScanIn = g.duckCool = g.crashClock = 0;
     };
   });
-  await page.goto(`${URL}/?qa&q=${q}&seed=framing`, { waitUntil: 'load' });
+  const t0 = Date.now();
+  await page.goto(`${URL}/?qa&q=${q}&seed=framing`, { waitUntil: 'load', timeout: 300000 });
+  console.log(`     ${v.name} loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   await page.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 900000, polling: 500 });
   if (motion !== '0') failed += await cameraMotion(page, v.name);
   if (motion === 'only') {
