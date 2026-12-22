@@ -4,6 +4,11 @@ export interface QualityProfile {
   pixelRatioCap: number;
   shadows: boolean;
   shadowMapSize: number;
+  /**
+   * Sections cast through simplified stand-ins, one draw each (see render/leanShadows): 'leaves' keeps the
+   * canopy's own dappled shadow, 'solid' drops it; 'full': every mesh casts as itself.
+   */
+  casters: 'full' | 'leaves' | 'solid';
   bloom: boolean;
   speedBlur: boolean;
   smaa: boolean;
@@ -55,10 +60,10 @@ export interface QualityProfile {
 // floors below keep Low at ≥ 1.2× and Medium at ≥ 1.4×; CAS restores the rest. Speed blur
 // is off on Low and zoom-only on Medium (see Post).
 export const QUALITY: Record<QualityLevel, QualityProfile> = {
-  low: { pixelRatioCap: 1.5, shadows: false, shadowMapSize: 1024, bloom: false, speedBlur: false, smaa: false, fxaa: true, msaa: 0, foliageDensity: 0.45, sceneryDensity: 0.4, viewDistance: 95, dust: 0.4, waterDetail: 0, godRays: 0, ambientLife: 0.35, ao: 0, minRenderScale: 0.8, motionBlur: 'radial', blurSamples: 6, lensFlare: false, waterReflections: 0, mist: 0.6, motes: 0.35, shadowExtent: 22, sharpen: 0.25, sharpenMax: 0.35 },
-  medium: { pixelRatioCap: 1.75, shadows: true, shadowMapSize: 2048, bloom: true, speedBlur: true, smaa: false, fxaa: true, msaa: 0, foliageDensity: 0.7, sceneryDensity: 0.7, viewDistance: 140, dust: 0.7, waterDetail: 1, godRays: 18, ambientLife: 0.6, ao: 5, minRenderScale: 0.8, motionBlur: 'radial', blurSamples: 6, lensFlare: true, waterReflections: 0, mist: 1, motes: 0.7, shadowExtent: 22, sharpen: 0.2 , sharpenMax: 1 },
-  high: { pixelRatioCap: 2, shadows: true, shadowMapSize: 2048, bloom: true, speedBlur: true, smaa: true, fxaa: false, msaa: 0, foliageDensity: 1, sceneryDensity: 1, viewDistance: 165, dust: 1, waterDetail: 2, godRays: 26, ambientLife: 1, ao: 8, minRenderScale: 0.8, motionBlur: 'camera', blurSamples: 12, lensFlare: true, waterReflections: 14, mist: 1, motes: 1, shadowExtent: 22, sharpen: 0.15 , sharpenMax: 1 },
-  ultra: { pixelRatioCap: 2.5, shadows: true, shadowMapSize: 4096, bloom: true, speedBlur: true, smaa: true, fxaa: false, msaa: 4, foliageDensity: 1, sceneryDensity: 1, viewDistance: 200, dust: 1.3, waterDetail: 2, godRays: 32, ambientLife: 1, ao: 12, minRenderScale: 0.85, motionBlur: 'camera', blurSamples: 16, lensFlare: true, waterReflections: 22, mist: 1, motes: 1, shadowExtent: 26, sharpen: 0.1 , sharpenMax: 1 },
+  low: { pixelRatioCap: 1.5, shadows: true, shadowMapSize: 1024, casters: 'solid', bloom: false, speedBlur: false, smaa: false, fxaa: true, msaa: 0, foliageDensity: 0.45, sceneryDensity: 0.4, viewDistance: 95, dust: 0.4, waterDetail: 0, godRays: 0, ambientLife: 0.35, ao: 0, minRenderScale: 0.8, motionBlur: 'radial', blurSamples: 6, lensFlare: false, waterReflections: 0, mist: 0.6, motes: 0.35, shadowExtent: 16, sharpen: 0.25, sharpenMax: 0.35 },
+  medium: { pixelRatioCap: 1.75, shadows: true, shadowMapSize: 2048, casters: 'leaves', bloom: true, speedBlur: true, smaa: false, fxaa: true, msaa: 0, foliageDensity: 0.7, sceneryDensity: 0.7, viewDistance: 140, dust: 0.7, waterDetail: 1, godRays: 18, ambientLife: 0.6, ao: 5, minRenderScale: 0.8, motionBlur: 'radial', blurSamples: 6, lensFlare: true, waterReflections: 0, mist: 1, motes: 0.7, shadowExtent: 22, sharpen: 0.2 , sharpenMax: 1 },
+  high: { pixelRatioCap: 2, shadows: true, shadowMapSize: 2048, casters: 'full', bloom: true, speedBlur: true, smaa: true, fxaa: false, msaa: 0, foliageDensity: 1, sceneryDensity: 1, viewDistance: 165, dust: 1, waterDetail: 2, godRays: 26, ambientLife: 1, ao: 8, minRenderScale: 0.8, motionBlur: 'camera', blurSamples: 12, lensFlare: true, waterReflections: 14, mist: 1, motes: 1, shadowExtent: 22, sharpen: 0.15 , sharpenMax: 1 },
+  ultra: { pixelRatioCap: 2.5, shadows: true, shadowMapSize: 4096, casters: 'full', bloom: true, speedBlur: true, smaa: true, fxaa: false, msaa: 4, foliageDensity: 1, sceneryDensity: 1, viewDistance: 200, dust: 1.3, waterDetail: 2, godRays: 32, ambientLife: 1, ao: 12, minRenderScale: 0.85, motionBlur: 'camera', blurSamples: 16, lensFlare: true, waterReflections: 22, mist: 1, motes: 1, shadowExtent: 26, sharpen: 0.1 , sharpenMax: 1 },
 };
 
 export const TIERS: readonly QualityLevel[] = ['low', 'medium', 'high', 'ultra'];

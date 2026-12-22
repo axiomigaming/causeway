@@ -7,6 +7,7 @@ import { loadKit, pickAssetSet, wind, type Kit } from '../world/assets';
 import { SkyCube, tuneTextures, warmUp } from './perf';
 import { FrameGovernor, GpuProbe } from './governor';
 import { installShadowEdgeFade } from './shadows';
+import { LeanShadows } from './leanShadows';
 import { ContactShadow } from './contact';
 import { installAtmosphere, patchFogUniforms, setAtmosphereMist, setAtmosphereSun, setSkyLook } from '../world/atmosphere';
 import { causticUniforms, patchWetStone, ensureDetailMap } from '../world/caustics';
@@ -395,6 +396,8 @@ export class Game {
       }
     };
     scene.add(this.debris.root);
+    this.lean = new LeanShadows(kit, this.track, () => this.s, this.sun, this.debris.root); // perf: phones' sun shadows
+    scene.add(this.lean.root);
     this.runner = new Runner(kit);
     this.runner.rootMotion = true;
     this.runner.onFootstep = (foot, k) => this.footstep(foot, k);
@@ -465,6 +468,8 @@ export class Game {
     onProgress(0.72, 'Laying the causeway');
     await this.track.prepare({ foliage: q.foliageDensity, scenery: q.sceneryDensity }, (i, n) => onProgress(0.72 + 0.23 * (i / n), 'Laying the causeway'));
     this.post = new Post(this.renderer, scene, this.rig.camera, q);
+    this.lean.warm();
+    this.lean.addFigure(this.runner.root);
     this.applyQuality(this.qualityLevel, false);
     this.newWorld('title');
     this.resize();
@@ -494,6 +499,7 @@ export class Game {
 
   private sunDisc!: THREE.Mesh;
   private sky!: SkyCube;
+  private lean!: LeanShadows;
   /** QA: what tuneTextures changed, and any colour-space mismatches it saw. */
   textureReport: { changed: number; mismatches: string[] } = { changed: 0, mismatches: [] };
 
@@ -663,6 +669,7 @@ export class Game {
     this.governor.reset(level, q.minRenderScale); // perf
     this.renderer.shadowMap.enabled = q.shadows;
     this.sun.castShadow = q.shadows;
+    this.lean.set(q.shadows && q.casters !== 'full', q.casters === 'leaves');
     this.sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
@@ -682,6 +689,7 @@ export class Game {
     const sc = this.sun.shadow.camera;
     sc.left = sc.bottom = -q.shadowExtent;
     sc.right = sc.top = q.shadowExtent;
+    sc.far = q.casters === 'full' ? 130 : 88; // perf: what stands far behind him throws its shadow away from him
     sc.updateProjectionMatrix();
     this.post.build(q);
     this.resize();
@@ -4540,6 +4548,7 @@ export class Game {
     this.sounds.run(I, this.stage === 'run', this.speed);
     if (!render) return;
     this.renderer.info.reset();
+    this.lean.update();
     this.post.render(rawDt);
     this.govern(t0);
   }
