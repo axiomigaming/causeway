@@ -82,11 +82,11 @@ body.
 ## How the cycles use them (runner_anim.py)
 
 * Vertical (anim round 9): ballistic flight (g) from toe-off to strike; the stance is a spring that takes over
-  the fall at the flight's own speed, sinks to the height of the deepest knee (56° / 55° / 53°) and drives up
+  the fall at the flight's own speed, sinks to the height of the deepest knee (~55°) and drives up
   to the speed the next flight leaves at. (Solved from a knee curve instead, the hips fell 4–5 cm in the first
   third of the contact, rose and sank again behind the push-off: a stab and a bump each step.)
 * Stance leg: two-bone IK against the moving floor (the foot never skates): ~29° of knee at the strike, ~11° at
-  toe-off on a foot pitched 54–56°, the heel well up, so both ends of the contact are level.
+  toe-off on a foot pitched 52–56°, the heel well up, so both ends of the contact are level.
 * Swing: thigh peak ~56° / 70° / 80° (the right leg ~4 % higher than the left), heel recovery to ~119° / 132° /
   135° of knee; the shin stays folded under the high knee and opens only as the thigh comes down and back
   (STRIKE_OPEN), steered as the leg's length and angle about the hip into the strike, so the foot paws back

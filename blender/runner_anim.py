@@ -307,7 +307,7 @@ G_ACC = 9.81
 RUN = dict(
     v=6.6, ts=0.223, D=0.8, xtd=0.15, frames=96, sig_swing=11.0,
     knee=(0.5, 0.98, 0.2),
-    af=[(0.0, 0.06), (0.15, 0.0), (0.4, -0.06), (0.7, -0.4), (1.0, -0.95)],
+    af=[(0.0, 0.06), (0.15, 0.0), (0.38, -0.08), (0.7, -0.46), (1.0, -0.9)],
     swing=[(0.13, -0.3, 0.95, 0.45), (0.35, 0.2, 2.05, 0.2), (0.56, 0.86, 1.98, -0.02),
            (0.68, 0.95, 1.62, -0.12), (0.86, 0.62, 1.15, -0.14)],
     hp=0.18, hp_a=0.04, hyaw=0.14, hroll=0.09, lean=0.31, chest=1.2, head_down=0.12, flex=0.044, lag=0.05,
@@ -324,7 +324,7 @@ SPRINT = dict(
 )
 # The desperate all-out run of the top tiers: a longer reach, higher knees, a harder pump, more lean.
 DASH = dict(
-    v=12.0, ts=0.165, D=0.8, xtd=0.15, frames=96, sig_swing=9.0,
+    v=12.0, ts=0.165, D=0.8, xtd=0.15, frames=96, sig_swing=11.0,
     knee=(0.5, 0.92, 0.2),
     af=[(0.0, -0.2), (0.3, -0.11), (0.5, -0.26), (0.75, -0.59), (1.0, -0.98)],
     swing=[(0.13, -0.28, 1.1, 0.5), (0.36, 0.42, 2.32, 0.15), (0.54, 1.22, 2.26, -0.05),
@@ -442,6 +442,7 @@ def _scaled(G, k):
     g["arm_b"] = -0.1 + (G["arm_b"] + 0.1) * k
     g["el_b"] = G["el_f"] + (G["el_b"] - G["el_f"]) * k
     g["knee"] = tuple(0.3 + (x - 0.3) * k for x in G["knee"])
+    g["af"] = [(u, a * (0.7 + 0.3 * k)) for u, a in G["af"]]  # (a slow step's heel comes up less off the push)
     return g
 
 
@@ -541,7 +542,7 @@ def _reach(knee):
     return math.sqrt(LT * LT + LS * LS + 2 * LT * LS * math.cos(knee))
 
 
-PAW_GIVE = 0.6
+PAW_GIVE = 0.0
 # How fast the leg may still be opening as it starts down (× the mean rate to its strike's length): slow, so
 # the shin stays folded under the high knee and opens only as the thigh comes down and back. (At 2 it kicked
 # out ahead with the thigh still up, nearly straight, 52 cm in front of the hips: a jogger's reach.)
@@ -605,8 +606,9 @@ def _swing_leg(s, ph, t, G):
         r1p, th1p = polar(a1p[0], a1p[1])
         h = 1.0 - t0
         V0 = ((r0p - r0) / (e * sw), (th0p - th0) / (e * sw))
-        # (The leg comes into the strike already shortening, at PAW_GIVE of the stance's own rate: met at the
-        # full rate, the curve overshot to the longest the leg reaches and held it there for a tenth of a cycle.)
+        # (The leg comes into the strike at PAW_GIVE of the stance's own shortening: at none, still reaching down, so
+        # the foot drops the last 3-5 cm onto the stone. Already shortening at 0.6 it skimmed in under 1 cm up, and at
+        # the full rate the curve overshot to the longest the leg reaches and held it there for a tenth of a cycle.)
         V1 = (PAW_GIVE * (r1p - r1) / e, (th1p - th1) / e)
         # The leg lengthens only into its strike: it never overreaches its length there and shortens back.
         V0 = (max(0.0, min(V0[0], STRIKE_OPEN * (r1 - r0) / h)), V0[1])
@@ -716,7 +718,7 @@ CYCLE_N = 240
 SIG_SWING = 3.0  # samples (1.25 % of the cycle)
 SIG_BODY = 2.0
 SIG_TOE = 18.0
-EDGE = 0.04  # share of the cycle over which the swing's filter fades in after toe-off and out before the strike
+EDGE = 0.055  # share of the cycle over which the swing's filter fades in after toe-off and out before the strike
 
 _CYC = {}
 # The hips' height through a gait cycle is low-passed with this σ, in game frames at the gait's design speed
@@ -1267,7 +1269,9 @@ def build(rig):
     # from rest to 6.5 m/s): the pushing ball 6-18 cm a frame and 8 cm into the stone, the first right
     # strike 3-15 cm, the left 20-23 cm a frame. Each stance is solved on the floor (plant_legs) against
     # that launch, the ball held where it struck (the push foot's heel rising off it as keyed).
-    plant_legs(SF, (("L", 1, 8), ("R", 1, 4), ("R", 12, 15), ("L", 19, 23), ("R", 28, 32)), start_disp)
+    plant_legs(SF, (("L", 1, 8), ("R", 1, 4), ("R", 12, 15), ("L", 19, 22), ("R", 28, 31)), start_disp)
+    for f_, b_ in ((19, "foot.L"), (28, "foot.R")):  # (each strike's foot already turning flat)
+        SF[f_][0][b_] = lerp_pose({"f": SF[f_][0][b_]}, {"f": SF[f_ + 1][0][b_]}, 0.35)["f"]
     clear_feet(SF, {("L", 17): 0.07, ("L", 18): 0.025, ("R", 10): 0.12, ("R", 11): 0.05})
     for fr in sorted(SF):
         P, z, x = SF[fr]
@@ -3147,15 +3151,16 @@ def bear(P, s, f, fs, z, G):
         P[b] = (v[0],) + tuple(P[b][1:])
 
 
-def off_stance(keyed, s, last):
+def off_stance(keyed, s, last, n=2):
     """Off its stance (last solved on frame `last`) and into the stride's swing on one curve, at the speed it left
     the stone with: into the free gait at once, the foot turned ~35° in the one frame."""
     K = {}
-    for f in (last - 1, last, last + 2, last + 3):
+    for f in (last - 1, last, last + n, last + n + 1):
         leg_knots(K, s, f, keyed[f][0])
-    P = keyed[last + 1][0]
-    Q = tracks(dict(K, hp=[(last, -P["hips"][0])]), last + 1)
-    P.update({b: Q[b] for b in (f"thigh.{s}", f"shin.{s}", f"foot.{s}", f"toe.{s}")})
+    for f in range(last + 1, last + n):
+        P = keyed[f][0]
+        Q = tracks(dict(K, hp=[(last, -P["hips"][0])]), f)
+        P.update({b: Q[b] for b in (f"thigh.{s}", f"shin.{s}", f"foot.{s}", f"toe.{s}")})
 
 
 def nudge(P, bone, dx=0.0, dy=0.0, dz=0.0):
@@ -3636,12 +3641,12 @@ def obstacle_clips():
             if fr == JL_LAND:  # (the foot already coming down flat as he strikes)
                 P1 = dict(P)
                 bear(P1, "R", fr + 1, JL_LAND, height(fr + 1), soak)
-                P["foot.R"] = lerp_pose({"f": P["foot.R"]}, {"f": P1["foot.R"]}, 0.62)["f"]
+                P["foot.R"] = lerp_pose({"f": P["foot.R"]}, {"f": P1["foot.R"]}, 0.4)["f"]
         xw = ease((fr - 4) / 3.0) * (1.0 - ease((fr - 21) / 3.0))  # (the stride's sway, let go of in the air)
         keyed[fr] = (P, x * (1.0 - xw), z)
     # (The foot starts to come down flat a frame before it strikes: all of it in the strike's frame was a slap.)
     P = keyed[JL_LAND - 1][0]
-    P["foot.R"] = lerp_pose({"f": P["foot.R"]}, {"f": keyed[JL_LAND][0]["foot.R"]}, 0.35)["f"]
+    P["foot.R"] = lerp_pose({"f": P["foot.R"]}, {"f": keyed[JL_LAND][0]["foot.R"]}, 0.25)["f"]
     off_stance(keyed, "R", JL_LAND + int(OG["ts"] / c))
     for fr, (P, x, z) in keyed.items():
         key(fr, P, z=z, x=x)
@@ -3988,7 +3993,7 @@ def obstacle_clips():
     J = {
         "lean": [(24, 0.42), (27, 0.68), (32, 0.36)], "look": [(24, 0.42), (28, 0.52), (32, 0.26)],
         "hp": [(24, 0.18), (32, 0.18)], "yaw": [(24, 0.0), (28, 0.05), (32, 0.0)], "roll": [(24, 0.0), (32, 0.0)],
-        "legR.hip": [(24, 0.95), (25.5, 0.86)], "legR.knee": [(24, 1.5), (25.5, 1.72)], "legR.ankle": [(24, 0.12), (25.5, 0.1)],
+        "legR.hip": [(24, 0.95)], "legR.knee": [(24, 1.5), (25.5, 1.72)], "legR.ankle": [(24, 0.12), (25.5, 0.1)],
         "legR.out": [(24, 0.05), (25.5, 0.04)],
         "armR.fwd": [(24, -0.76), (27, -0.85), (32, 0.0)], "armR.elbow": [(24, 0.9), (27, 1.0), (32, 1.4)],
         "armR.out": [(24, 0.36), (32, 0.2)], "armR.wrist": [(24, -0.2), (27, 0.1), (32, 0.0)], "armR.curl": [(24, 0.4), (32, 0.6)],
@@ -4012,7 +4017,7 @@ def obstacle_clips():
         if fs < fr <= fs + OG["ts"] / c:
             bear(P, "L", fr, fs, z, soak)
         keyed[fr] = (P, x * ease((fr - V_LAND) / 3.0), z)
-    off_stance(keyed, "L", int(fs + OG["ts"] / c))
+    off_stance(keyed, "L", int(fs + OG["ts"] / c), 3)
     D, _, zl = keyed[V_LAND]
     D["foot.L"] = lerp_pose({"f": D["foot.L"]}, {"f": keyed[V_LAND + 1][0]["foot.L"]}, 0.5)["f"]
     # (The push-off leg folds over ~3 frames, not between two: 20° to 93° in one frame was a snap.)
