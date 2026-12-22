@@ -49,6 +49,8 @@ export type Obstacle = 'jump_log' | 'leap_gap' | 'slide' | 'vault' | 'turn_cut_L
  */
 /** The turn cuts' run-in: 8 clip frames at the moves' cadence (1.945 strides/s) up to the plant's strike on 8/30. */
 const CUT_IN = (8 * 1.945) / 30 - 0.5;
+/** They hand back this far past the next strike (runner_anim.py CUT_TO): the stride keeps the floor's pace all through. */
+const CUT_TO = (10 * 1.945) / 30 - 0.5;
 export const OBSTACLES: Record<Obstacle, { from: number; to: number; duration: number; takeoff: number; land: number }> = {
   // (Anim round 7: its run-out 6 frames longer, the arms crossing back into the gait before the hand-back; the
   // takeoff and landing are where they were.)
@@ -66,8 +68,8 @@ export const OBSTACLES: Record<Obstacle, { from: number; to: number; duration: n
   // (Anim round 9: the cuts start 0.0187 of a stride before the strike (runner_anim.py CUT_IN): their run-in now steps
   // on at the moves' cadence and still plants on 8/30. From 0 / 0.5 it ran 3.6% slower than the stride it is played
   // at, and the planted ball skidded 3.6-4.7 cm a frame as the cut began at 5x.)
-  turn_cut_L: { from: 1 - CUT_IN, to: 0, duration: 18 / 30, takeoff: 8 / 30, land: 8 / 30 },
-  turn_cut_R: { from: 0.5 - CUT_IN, to: 0.5, duration: 18 / 30, takeoff: 8 / 30, land: 8 / 30 },
+  turn_cut_L: { from: 1 - CUT_IN, to: CUT_TO, duration: 18 / 30, takeoff: 8 / 30, land: 8 / 30 },
+  turn_cut_R: { from: 0.5 - CUT_IN, to: 0.5 + CUT_TO, duration: 18 / 30, takeoff: 8 / 30, land: 8 / 30 },
   stumble_land: { from: -1, to: 0.6, duration: 19 / 30, takeoff: 0, land: 2 / 30 },
 };
 /** The stride cadence the moves were authored at (one stride cycle per ~0.51 s of clip time). */
@@ -218,8 +220,9 @@ const EVENTS: Record<string, [number, Foot, number][]> = {
   leap_gap: [[0.2, 'L', 0.7], [0.7, 'L', 1], [0.96, 'R', 0.9]],
   slide: [[0.4, 'L', 0.6], [0.833, 'L', 0.7], [1.09, 'R', 0.5]],
   vault: [[0.167, 'L', 0.6], [0.467, 'R', 0.3], [0.767, 'L', 0.9]],
-  turn_cut_L: [[0.267, 'R', 0.85]],
-  turn_cut_R: [[0.267, 'L', 0.85]],
+  // (The cut's next strike, 0.52 s, falls just inside the cross-fade back to the run: called as the clip hands over.)
+  turn_cut_L: [[0.267, 'R', 0.85], [0.495, 'L', 0.6]],
+  turn_cut_R: [[0.267, 'L', 0.85], [0.495, 'R', 0.6]],
   stumble_land: [[0.067, 'R', 1], [0.267, 'L', 0.8], [0.56, 'R', 0.5]],
   win_salute: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.100, 'R', 0.2], [2.300, 'L', 0.2], [2.500, 'R', 0.2], [2.700, 'L', 0.2]],
   win_leap: [[0.17, 'R', 0.6], [0.3, 'L', 0.8], [0.9, 'L', 1], [0.93, 'R', 0.8], [2.667, 'R', 0.2], [2.867, 'L', 0.2], [3.067, 'R', 0.2], [3.267, 'L', 0.2]],
@@ -421,14 +424,14 @@ const FOOT_FLOOR = 0.05;
 /** The toe joint's lowest height over the floor while a pin holds the ankle (m): the floor (a good stance has it at 1-2 mm). */
 const TOE_FLOOR = 0;
 /**
- * A turn cut's outside-foot plant, clip time (s): from its touchdown (frame 7.8) to its push-off on the run's
+ * A turn cut's outside-foot plant, clip time (s): from its touchdown (frame 7.6) to its push-off on the run's
  * stride. The cut's stride copies push off sooner, on the sprint's and the dash's shorter contact: see
  * cutPlantEnd().
  */
-const CUT_PLANT: readonly [number, number] = [7.8 / 30, 12.3 / 30];
-/** The cut's push-off (clip s) for a blended contact share: the plant spans contact / 0.0625 clip frames from frame 9. */
+const CUT_PLANT: readonly [number, number] = [7.6 / 30, 12.17 / 30];
+/** The cut's push-off (clip s) for a blended contact share: the plant spans contact / 0.0648 clip frames from frame 9. */
 export function cutPlantEnd(contact: number): number {
-  return CUT_PLANT[1] + (contact - CONTACT.run) / 0.0625 / 30;
+  return CUT_PLANT[1] + (contact - CONTACT.run) / 0.0648 / 30;
 }
 
 /** How far into an airborne span clip time `t` is (0 outside, eased to 1 within 0.08 s of each edge). */

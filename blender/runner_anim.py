@@ -310,7 +310,7 @@ RUN = dict(
     af=[(0.0, 0.06), (0.15, 0.0), (0.4, -0.06), (0.7, -0.4), (1.0, -0.95)],
     swing=[(0.13, -0.3, 0.95, 0.45), (0.35, 0.2, 2.05, 0.2), (0.56, 0.86, 1.98, -0.02),
            (0.68, 0.95, 1.62, -0.12), (0.86, 0.62, 1.15, -0.14)],
-    hp=0.18, hp_a=0.04, hyaw=0.14, hroll=0.09, lean=0.31, chest=1.2, head_down=0.12, flex=0.055, lag=0.05,
+    hp=0.18, hp_a=0.04, hyaw=0.14, hroll=0.09, lean=0.31, chest=1.2, head_down=0.12, flex=0.044, lag=0.05,
     arm_f=0.72, arm_b=-1.15, el_f=2.0, el_b=0.95, arm_out=0.17, curl=0.65, sway=0.012,
 )
 SPRINT = dict(
@@ -324,7 +324,7 @@ SPRINT = dict(
 )
 # The desperate all-out run of the top tiers: a longer reach, higher knees, a harder pump, more lean.
 DASH = dict(
-    v=12.0, ts=0.165, D=0.8, xtd=0.15, frames=96,
+    v=12.0, ts=0.165, D=0.8, xtd=0.15, frames=96, sig_swing=9.0,
     knee=(0.5, 0.92, 0.2),
     af=[(0.0, -0.2), (0.3, -0.11), (0.5, -0.26), (0.75, -0.59), (1.0, -0.98)],
     swing=[(0.13, -0.28, 1.1, 0.5), (0.36, 0.42, 2.32, 0.15), (0.54, 1.22, 2.26, -0.05),
@@ -3166,6 +3166,8 @@ OBST_CADENCE = 1.945  # stride cycles per clip second through the moves (runner.
 # The turn cut's run-in: 8 frames at the moves' cadence to the plant's strike (phase 0.5) on frame 9, so it
 # starts this far before the stride's left strike (runner.ts OBSTACLES.turn_cut_L from = 1 - CUT_IN).
 CUT_IN = 8 * OBST_CADENCE / FPS - 0.5
+# ... and hands back this far past the next strike (runner.ts OBSTACLES.turn_cut_L to).
+CUT_TO = 10 * OBST_CADENCE / FPS - 0.5
 
 
 def hand_back(f_land, Q, ph_end, f_end, f_pose=None, k0=1.0, absorb=None, sink=0.0, zq=None, leg_n=3.0, arm_n=None, stance=None):
@@ -3464,8 +3466,15 @@ def pin_stance(side, f0, f1, ramp=2, h=0.095, G=RUN, ramp_out=None, smooth=0.0):
             fcs[k].update()
     a0 = ankle(f0)
     total = {}
+
+    def rolled(u):
+        """The ankle (forward, up) as the foot rolls over the stance's anchor: the heel comes up over the ball. (Held at
+        the strike's height all through, the rising heel drove the toe 3-4 cm into the stone.)"""
+        return _ankle_from(G["xtd"] - G["D"] * u, _pw(G["af"], u), 0.0)
+    r0 = rolled(0.0)
     for f in range(f0, f1 + 1):
-        tgt = Vector((a0.x, a0.y - S * 0.0625 * (f - f0), h))
+        r = rolled(min(1.0, S * OBST_CADENCE / FPS * (f - f0) / G["D"]))
+        tgt = Vector((a0.x, a0.y + r[0] - r0[0], h + r[1] - r0[1]))
         acc = Vector((0.0, 0.0, 0.0))
         for _ in range(3):
             err = tgt - ankle(f)
@@ -4040,53 +4049,63 @@ def obstacle_clips():
         # A left cut plants the right foot (its strike is gait phase 0.5); a right cut the left (phase 0), so
         # the right cut starts half a cycle later (on a right strike) and both plant on frame 9.
         p0 = 0.0 if side == "L" else 0.5
-        # Keyed every frame: the stride runs on underneath (phase knots below) and the cut's accents (the
-        # plant, the lean in, the arms for balance) blend in and out over it. Keyed only every 4 frames, the
-        # in-betweens cut corners off the gait's curves and the shin snapped (~30°/frame) into the clip.
-        # (Anim round 9: the run-in steps on at the moves' cadence, like every other move's (run_up), so it
-        # starts CUT_IN of a stride before the strike and still plants on frame 9. From phase 0 to 0.5 over
-        # 8 frames it ran 3.6% slower than the stride the runtime plays it at (obstacleRate keeps the clip at
-        # the run's cadence / OBST_CADENCE): the ball of the foot planted at the hand-in skidded 3.6-4.7 cm
-        # a frame for two frames at the 5x tier as the cut began. runner.ts OBSTACLES.turn_cut_* from.)
-        knots = [(1, -CUT_IN), (9, 0.5), (13, 0.75), (16, 0.85), (19, 1.0)]
-
-        def phase_at(fr):
-            for (f0, a), (f1, b) in zip(knots, knots[1:]):
-                if fr <= f1:
-                    return p0 + a + (b - a) * (fr - f0) / (f1 - f0)
-            return p0 + 1.0
+        # Keyed every frame on the stride, which runs on underneath at the moves' cadence from CUT_IN before the
+        # strike (the plant on frame 9) to CUT_TO at the end; the cut's own acting blends in and out over it.
+        # (Anim round 9: the stride slowed to half its pace through the plant and was .05 of a cycle behind the
+        # floor at the hand-back, where the legs jumped on to catch up; it now keeps pace, and is through the plant and
+        # into the next step when it hands back.) He looks into the turn first, then the shoulders; the outside
+        # leg takes him deep, the inside shoulder dropping; he drives out of it and comes upright into the stride.
+        c = OBST_CADENCE / FPS
+        sit = dict(OG, knee=(OG["knee"][0] + 0.1, OG["knee"][1] + 0.16, OG["knee"][2] + 0.05))
 
         def hat(fr, a, m, b):
             if fr <= a or fr >= b:
                 return 0.0
             u = (fr - a) / (m - a) if fr <= m else (b - fr) / (b - m)
             return u * u * (3 - 2 * u)
+        keyed = {}
         for fr in range(1, 20):
-            ph = phase_at(fr) % 1.0
+            ph = (p0 - CUT_IN + (fr - 1) * c) % 1.0
             P, x = loco(ph, OG)
-            w9, w13, w16 = hat(fr, 4, 9, 13), hat(fr, 9, 13, 16), hat(fr, 13, 16, 19)
-            nudge(P, "chest", dy=(0.12 * w9 + 0.15 * w13 + 0.1 * w16) * sg)
-            nudge(P, "spine", dy=0.08 * sg * w9)
-            nudge(P, "neck", dy=(0.3 * w9 + 0.25 * w13) * sg)
-            nudge(P, "head", dy=(0.2 * w9 + 0.15 * w13) * sg)
-            if w9 > 0:
+            z = gait_root(ph, OG)
+            wd = ease((fr - 2) / 5.0) * (1.0 - ease((fr - 12.5) / 4.0))
+            if wd > 0:
+                P1, x1 = loco(ph, sit)
+                P, x, z = lerp_pose(P, P1, wd), x + (x1 - x) * wd, z + (gait_root(ph, sit) - z) * wd
+            look, sh, tip = hat(fr, 2, 7.5, 15), hat(fr, 4, 11, 17), hat(fr, 3.5, 10.5, 17)
+            nudge(P, "neck", dy=0.32 * look * sg)
+            nudge(P, "head", dy=0.24 * look * sg)
+            nudge(P, "spine", dx=-0.1 * tip, dy=0.08 * sg * sh, dz=0.06 * tip * sg)
+            nudge(P, "chest", dx=-0.06 * tip, dy=0.17 * sg * sh, dz=0.07 * tip * sg)
+            nudge(P, "neck", dx=0.1 * tip, dz=-0.08 * tip * sg)  # (the head stays level over the dropped shoulder)
+            wa = hat(fr, 3, 9.5, 15.5)
+            if wa > 0:
                 # Arms for balance: the outside arm drives across, the inside one swings back and out.
                 A = {}
-                arm(A, side, fwd=-0.45, elbow=1.15, out=0.45, curl=0.9)
-                arm(A, o, fwd=0.85, elbow=1.5, out=0.08, curl=0.9)
+                arm(A, side, fwd=-0.55, elbow=1.05, out=0.55, curl=0.7)
+                arm(A, o, fwd=0.9, elbow=1.45, out=0.06, curl=0.8)
                 for nm, v in A.items():
-                    P[nm] = tuple(a + (b - a) * w9 for a, b in zip(P.get(nm, (0.0, 0.0, 0.0)), v))
+                    P[nm] = lerp_pose({nm: P.get(nm, (0.0, 0.0, 0.0))}, {nm: v}, 0.8 * wa)[nm]
             # (The bank into the cut: about the root's Y, negative leans him to his left. It had the sign the
-            # other way, and leaned him out of the turn.)
-            P["root"] = (0.0, -(0.12 * w9 + 0.14 * w13 + 0.08 * w16) * sg, (0.12 * w9 + 0.3 * w13 + 0.1 * w16) * sg)
-            key(fr, P, z=gait_root(ph, OG), x=x)
+            # other way, and leaned him out of the turn.) Gone by the next strike: nothing pins that foot.
+            P["root"] = (0.0, -0.17 * tip * sg, 0.3 * hat(fr, 4, 12, 17) * sg)
+            if fr == 8:  # (the foot clear of the stone until it strikes: the bank had it skim the last few cm)
+                nudge(P, f"shin.{o}", dx=0.16)
+                nudge(P, f"thigh.{o}", dx=-0.09)
+            keyed[fr] = (P, x, z)
+        off_stance(keyed, o, 9 + int(OG["ts"] / c))
+        for f, w in ((9, 0.5), (8, 0.35)):  # (and turning flat over three frames, not slapped down in one)
+            P = keyed[f][0]
+            P[f"foot.{o}"] = lerp_pose({"f": P[f"foot.{o}"]}, {"f": keyed[f + 1][0][f"foot.{o}"]}, w)["f"]
+        for fr, (P, x, z) in keyed.items():
+            key(fr, P, z=z, x=x)
         # The outside foot's plant (its stance, frames 9-12) held on the stone while the body turns and
         # drops over it: keyed through the nudges alone it hovered 2-7 cm up and slid 14-24 cm a frame
         # sideways as the cut's yaw and lean swung the body about the root.
         # (To the stance's end on the tier's own stride: 12 on the run's, 11 on the sprint's and the dash's
         # shorter contact. Held on frame 12 at the dash's pace, the ankle had left the floor in the gait, and
         # pinned there it dragged the hips down 9 cm in a frame.)
-        pin_stance(o, 9, int(9 + OG["ts"] / 0.0625 - 0.2), ramp=3, G=OG, ramp_out=4, smooth=1.0)
+        pin_stance(o, 9, int(9 + OG["ts"] / c - 0.1), ramp=3, G=OG, ramp_out=4, smooth=1.0)
 
     if SFX:
         return  # (the stumble: one stride only)
