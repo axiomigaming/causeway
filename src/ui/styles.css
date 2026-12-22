@@ -325,6 +325,8 @@ sup { font-size: 0.7em; line-height: 0; }
 .chip { font-size: var(--t14); line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums lining-nums; color: rgba(246, 239, 228, 0.66); white-space: nowrap; }
 .chip.none { font-weight: 450; }
 .history:has(.chip.none) { visibility: hidden; }
+/* (Nothing to show yet, e.g. on the first win: the phone's pill was left as an empty dark dot.) */
+.history:empty { visibility: hidden; }
 .history.quiet { opacity: 0.6; }
 /* over open sky the top-bar labels need a little more than the dock's 62 % to hold 4.5:1 */
 .topbar :is(.tag, .balance .k, .hist-k, .balance .v small) { color: rgba(246, 239, 228, 0.74); }

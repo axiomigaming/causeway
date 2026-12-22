@@ -73,6 +73,20 @@ for (const v of VIEWS.filter((x) => !views || views.split(',').includes(x.name))
       };
     };
   });
+  // FX round 9 (determinism): the figure as built at a case's start. His clips and his breathing run from the page's
+  // load, on real time until the check pauses it, and an idle he is already in is not restarted by a new world.
+  await page.addInitScript(() => {
+    window.__freshRunner = (g) => {
+      const r = g.runner;
+      for (const k of ['t', 'idleT', 'breathPh', 'hipsYaw', 'airT', 'airW', 'airVy', 'airPrevY', 'gustPrev', 'accel', 'speed', 'speedPrev']) if (typeof r[k] === 'number') r[k] = 0;
+      for (const a of r.actions.values()) a.time = 0;
+      for (const k of r.weights.keys()) r.weights.set(k, k === r.current ? 1 : 0);
+      r.mixer.time = 0;
+      // (His glances at the weather draw from a sequence of their own, running since the load.)
+      if (r.weatherRng) Object.assign(r.weatherRng, { a: 1, b: 2, c: 3, d: 4 });
+      g.duckScanIn = g.duckCool = g.crashClock = 0;
+    };
+  });
   await page.goto(`${URL}/?qa&q=${q}&seed=framing`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 900000, polling: 500 });
   if (motion !== '0') failed += await cameraMotion(page, v.name);
@@ -82,16 +96,26 @@ for (const v of VIEWS.filter((x) => !views || views.split(',').includes(x.name))
   }
   // Round 18: the title fly-over as loaded (its own interface, before Enter), every 2.3 s of its
   // 46 s period: the whole figure on screen, the boots clear of the footer.
+  // FX round 9 (determinism): the interface settled first (its transitions run on the wall clock, and the
+  // column it reports frames the shot), then the title world built afresh from a seeded sequence — as loaded,
+  // the title had run on real time until the check paused it (how far he and the fly-over had got, his pose).
+  await page.evaluate(() => (window.__game.paused = true));
+  await page.waitForTimeout(1500);
   const title = await page.evaluate(() => {
     const g = window.__game;
     g.paused = true;
     // (FX round 21: after the motion cases the game stands in the last one's end shot — a fall, him
     // lying across the frame — and every 'title' sample measured that: 21 phone failures, "off the
     // side", on every build. The title is measured from the title.)
-    if (g.stage !== 'title') {
-      g.elapsed = () => null;
-      g.newWorld('title');
-    }
+    const now = Date.now;
+    const rnd = Math.random;
+    Date.now = () => 7919;
+    Math.random = window.__seeded('title');
+    g.elapsed = () => null;
+    g.track.styleIndex = -1;
+    g.newWorld('title');
+    window.__freshRunner(g);
+    Date.now = now;
     // (Camera round 7: from the fly-over's start, whatever ran before: its phase is the rig's clock.)
     g.debugCameraReset?.();
     const out = [];
@@ -99,6 +123,7 @@ for (const v of VIEWS.filter((x) => !views || views.split(',').includes(x.name))
       g.debugStep(2.3);
       out.push({ stage: `title@${t.toFixed(1)}`, f: g.debugFraming(), title: true });
     }
+    Math.random = rnd;
     return out;
   });
   await page.evaluate(async () => {
@@ -122,6 +147,7 @@ for (const v of VIEWS.filter((x) => !views || views.split(',').includes(x.name))
         // — Track.vary() — which tied each case to whatever ran first.)
         g.track.styleIndex = -1;
         g.newWorld('title');
+        window.__freshRunner(g);
         Date.now = now;
         Math.random = rnd;
         // (Camera round 7: the fly-over's phase from this world's own step below, not the rig's clock
@@ -169,6 +195,8 @@ for (const v of VIEWS.filter((x) => !views || views.split(',').includes(x.name))
   // Round 18: the title fly-over (its high pass had him just under the bottom edge) and the 50x+
   // escape (win_slide carries him metres off the root, then turns): the figure itself — head, hips,
   // feet from the skeleton — must stay in the frame throughout.
+  // (FX round 9: from a settled interface, as the title.)
+  await page.waitForTimeout(1500);
   const extra = await page.evaluate(() => {
     const g = window.__game;
     const out = [];
@@ -182,6 +210,7 @@ for (const v of VIEWS.filter((x) => !views || views.split(',').includes(x.name))
       // — Track.vary() — which tied each case to whatever ran first.)
       g.track.styleIndex = -1;
       g.newWorld('setup');
+      window.__freshRunner(g);
       Date.now = now;
       g.debugCameraReset?.();
       g.debugStep(1);
