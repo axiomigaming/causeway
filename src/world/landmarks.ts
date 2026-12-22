@@ -182,6 +182,20 @@ export class Landmarks {
     return m;
   }
 
+  /** perf: a piece in each hazed material, for the load's compile (one first compiled as its landmark came into view). */
+  rehearsal(): THREE.Mesh[] {
+    const cast = new Map<THREE.Material, THREE.Mesh>();
+    for (const p of Object.values(KINDS).flat()) {
+      const g = this.kit.geo.get(p.piece);
+      const mat = this.material(this.kit.matOf.get(p.piece) ?? '', !!p.near, p.haze ?? 'full');
+      if (!g || !mat || p.near || cast.has(mat)) continue;
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.userData.unshaded = true;
+      cast.set(mat, mesh);
+    }
+    return [...cast.values()];
+  }
+
   /**
    * Stage `kind` beyond a corner whose start frame is (`p0`, `yaw0`): `ahead` m on along the approach,
    * `outside` m toward the outside of the bend (positive: to the right), facing the runner.
