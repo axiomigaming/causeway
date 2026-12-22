@@ -2038,6 +2038,8 @@ export class CameraRig {
         m.left = i === 0 ? x : Math.min(m.left, x);
         m.right = i === 0 ? x : Math.max(m.right, x);
       }
+      m.figL = m.left;
+      m.figR = m.right;
       // Round 18: the limbs as posed (a slide throws the legs a metre out from the hips): widen
       // the extent to take them in (never narrower than the standing figure above).
       if (this.bodyPts) {
@@ -2059,6 +2061,11 @@ export class CameraRig {
             const y = p.y / -p.z;
             m.left = Math.min(m.left, x);
             m.right = Math.max(m.right, x);
+            // (The last three are the pier's when it has a far end: see sideEnd.)
+            if (!this.sideEnd || i < this.bodyPts!.length - 3) {
+              m.figL = Math.min(m.figL, x);
+              m.figR = Math.max(m.figR, x);
+            }
             m.feet = Math.min(m.feet, y);
             m.head = Math.max(m.head, y);
           }
@@ -2105,7 +2112,7 @@ export class CameraRig {
         const needV = (m.head - m.feet) / ((hi - lo) * tanV * 0.92);
         // (Camera round 7: beside the column, the width there is from the frame's margin to the
         // column's, which the pan keeps clear: the trip's drum reached in behind the dock.)
-        const uc = this.uiCol;
+        const uc = this.column();
         const cm = this.colMargin();
         const besideW = uc && uc[1] - uc[0] < 0.62 ? Math.max(0.3, this.sideX > 0 ? mx - (uc[1] * 2 - 1 + cm) : uc[0] * 2 - 1 - cm + mx) : 0.6;
         let needH = (m.right - m.left) / ((side > 0.5 ? besideW : 2 * mx) * tanH * 0.92);
@@ -2219,6 +2226,8 @@ export class CameraRig {
     // Horizontal: both arms inside the side margins.
     const mT = mx * tanH;
     let pan = 0;
+    let figMin = -Infinity;
+    let figMax = Infinity;
     if (m.left < -mT) pan = Math.atan(-mT) - Math.atan(m.left);
     else if (m.right > mT) pan = -(Math.atan(m.right) - Math.atan(mT));
     pan *= 1 - high;
@@ -2243,6 +2252,15 @@ export class CameraRig {
         else pMax = Math.min(pMax, Math.atan((col[0] * 2 - 1 - cm) * tanH) - Math.atan(m.right));
       }
       if (pMin <= pMax) pan = THREE.MathUtils.clamp(pan, pMin, pMax);
+      // FX round 9: him and the pier's far end together may be more than the room there is (while the lens is
+      // still standing back): then it is the pier that leaves the frame, never his head.
+      else if (this.sideEnd) {
+        // (Further in until the card is up: he is still being flung and the lens still coming round, and its
+        // smoothed output runs a sixth of the frame past the shot asked for.)
+        const edge = lerp(0.68, 0.85, Math.min(1, this.revealK * 1.5)) * tanH;
+        figMin = Math.atan(-edge) - Math.atan(m.figL);
+        figMax = Math.atan(edge) - Math.atan(m.figR);
+      }
     }
     // (Round 20: about the world's vertical. About the lens's own Y, a pan on a shot looking down
     // (the crash close-in) rolled the horizon by up to ~25°.)
@@ -2256,12 +2274,18 @@ export class CameraRig {
     if (Math.abs(pan) > 1e-4) {
       c.getWorldDirection(this.tmp);
       const cp = Math.max(0.5, Math.hypot(this.tmp.x, this.tmp.z));
-      c.rotateOnWorldAxis(WORLD_UP, pan / lerp(1, cp, this.sideK));
+      // (FX round 9: his limits hold for the turn made, not the one asked for: high in the frame, his head goes
+      // round by all of it, and that cosine took it off the edge.)
+      c.rotateOnWorldAxis(WORLD_UP, THREE.MathUtils.clamp(pan / lerp(1, cp, this.sideK), Math.min(figMin, figMax), figMax));
     }
+  }
+  /** The interface's column as the shot is composed against it: ahead of the card, the card's own (estimated). */
+  private column(): [number, number] | null {
+    return this.revealK < 0.01 && this.revealSoon ? CARD_COL_EST : this.uiCol;
   }
   /** The measured extent (frameM) over the room between the card's column and the frame's edge, both as angles. */
   private besideNeed(tanH: number): number {
-    const uc = this.uiCol;
+    const uc = this.column();
     if (!uc || uc[1] - uc[0] >= 0.62) return 1;
     const inner = this.sideX > 0 ? uc[1] * 2 - 1 : 1 - uc[0] * 2;
     const room = Math.atan(0.97 * tanH) - Math.atan((inner + this.colMargin()) * tanH);
@@ -2281,7 +2305,7 @@ export class CameraRig {
   private bodyVel = new THREE.Vector3();
   private bodyPrevOk = false;
   private framePts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  private frameM = { feet: 0, head: 0, left: 0, right: 0, depth: 0 };
+  private frameM = { feet: 0, head: 0, left: 0, right: 0, depth: 0, figL: 0, figR: 0 };
   private tmpInv = new THREE.Matrix4();
 
   private fitInBand(f: Frame): Frame {

@@ -4330,7 +4330,7 @@ export class Game {
         // body (one came to rest through his head and shoulders). Not before: the side hit's stone strikes him.
         if (this.stage === 'crash' && this.crashKind === 'rockfall' && this.crashClock > 1.0) {
           const head = this.limbBones.find((o) => o.name === 'head');
-          if (this.debris.keepOut.length === 0) for (let k = 0; k < 3; k++) this.debris.keepOut.push({ c: new THREE.Vector3(), r: 0 });
+          if (this.debris.keepOut.length === 0) for (let k = 0; k < 7; k++) this.debris.keepOut.push({ c: new THREE.Vector3(), r: 0 });
           const ko = this.debris.keepOut;
           ko[0]!.c.setFromMatrixPosition(hips.matrixWorld);
           ko[0]!.r = 0.32;
@@ -4339,6 +4339,20 @@ export class Game {
           ko[1]!.r = 0.28;
           ko[2]!.c.lerpVectors(ko[0]!.c, ko[1]!.c, 0.5);
           ko[2]!.r = 0.32;
+          // FX round 9 (coordinator, a rockfall's end shot in world 3: pale planes over his legs): and out of the
+          // way between the lens and him. A block off a wall came to rest beside him, a metre or two from the lens,
+          // and stood across half the frame. A corridor as wide as the view is there (the figure's part of it, on
+          // landscape), with room for a block's corners past the radius the stones are held to be. Grown over
+          // most of a second, so what is in the way already rolls aside.
+          const cam = this.rig.camera;
+          const clear = THREE.MathUtils.smoothstep(this.crashClock, 1.0, 1.9);
+          const across = Math.min(0.45, Math.tan((cam.fov * Math.PI) / 360) * cam.aspect);
+          const far = cam.position.distanceTo(ko[0]!.c);
+          for (let k = 0; k < 4; k++) {
+            const u = k * 0.19;
+            ko[3 + k]!.c.lerpVectors(cam.position, ko[0]!.c, u);
+            ko[3 + k]!.r = (0.6 + u * far * across) * clear;
+          }
         } else if (this.debris.keepOut.length) this.debris.keepOut.length = 0;
       }
       subject = this.subjPos.copy(rp).add(this.subjOff);
