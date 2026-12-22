@@ -513,13 +513,13 @@ export class Track {
         const layout = buildLayout(type, `${type}#${i}`, density, undefined, ruin);
         const full = density.foliage >= 1 && density.scenery >= 1;
         const solidLayout = full ? layout : buildLayout(type, `${type}#${i}`, { foliage: 1, scenery: 1 }, undefined, ruin);
-        list.push({ layout, solidLayout, key: `${type}#${i}`, group: this.mergeProps(layout), inUse: 0 });
+        list.push({ layout, solidLayout, key: `${type}#${i}`, ...this.mergeVariant(layout), inUse: 0 });
         onStep?.(++done, total);
         await new Promise((r) => setTimeout(r, 0));
       }
       next.set(type, list);
     }
-    for (const vs of this.variants.values()) for (const v of vs) this.retired.push(v.group, ...(v.flat ? [v.flat] : []), ...(v.flatAt?.values() ?? []));
+    for (const vs of this.variants.values()) for (const v of vs) this.retired.push(v.group, ...(v.flat && v.flat !== v.group ? [v.flat] : []), ...(v.flatAt?.values() ?? []));
     this.variants = next;
   }
 
@@ -545,6 +545,17 @@ export class Track {
     return list;
   }
   private underCache = new WeakMap<Layout, Layout['props']>();
+
+  /**
+   * perf (round 9b): on the lightest tier a water section is only ever drawn without the near/far split
+   * (see spawn): that merge is the variant's group from the start. The split one was built, uploaded
+   * (~100 MB over all variants) and never drawn, and the one that was drawn was merged mid-run.
+   */
+  private mergeVariant(layout: Layout): Pick<Variant, 'group' | 'flat'> {
+    if (this.density.scenery >= 0.5 || layout.ground) return { group: this.mergeProps(layout) };
+    const group = this.mergeProps(layout, true);
+    return { group, flat: group };
+  }
 
   private mergeProps(layout: Layout, flat = false, farDy = 0): THREE.Group {
     // Near the path (walls, pillars, arches) casts shadows; scenery out over the water does not,
@@ -667,9 +678,9 @@ export class Track {
     const layout = buildLayout(type, seed, this.density, undefined, ruin, opts);
     const full = this.density.foliage >= 1 && this.density.scenery >= 1;
     const solidLayout = full ? layout : buildLayout(type, seed, { foliage: 1, scenery: 1 }, undefined, ruin, opts);
-    const group = this.mergeProps(layout);
-    this.retired.push(group);
-    return { layout, solidLayout, key: `${type}#open${nth ? nth + 1 : ''}`, group, inUse: 0 };
+    const merged = this.mergeVariant(layout);
+    this.retired.push(merged.group);
+    return { layout, solidLayout, key: `${type}#open${nth ? nth + 1 : ''}`, ...merged, inUse: 0 };
   }
   private worldSeed = '';
   private openingDone = false;
