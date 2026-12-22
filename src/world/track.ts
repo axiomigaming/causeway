@@ -327,6 +327,20 @@ export function isUnderWay(layout: Pick<Layout, 'turn' | 'dy'>, piece: string, b
  * Walkable tiles, drawn as one InstancedMesh per piece so any tile can be removed on its own.
  * Instances stay densely packed (swap-remove), so the GPU draws exactly the live tiles.
  */
+/**
+ * perf (round 9b): the same material, seen by the renderer as another. three keeps one current program a
+ * material; drawn instanced (the paving) and not (the sections) in the same frame, it rebuilt the
+ * program's key, a string of the whole shader patch, at every switch: ~7 times and ~115 KB a frame.
+ * The view reads everything through to the original, so a world's tint reaches both.
+ */
+const views = new WeakMap<THREE.Material, THREE.Material>();
+let viewId = 1e6;
+function instancedView(m: THREE.Material): THREE.Material {
+  let v = views.get(m);
+  if (!v) views.set(m, (v = Object.create(m, { id: { value: viewId++ } }) as THREE.Material));
+  return v;
+}
+
 class TileSystem {
   readonly meshes = new Map<string, THREE.InstancedMesh>();
   private owners = new Map<string, TileSlot[]>();
@@ -343,7 +357,7 @@ class TileSystem {
         const half = Math.max(Math.abs(geo.boundingBox!.min.x), Math.abs(geo.boundingBox!.max.x));
         geo.setAttribute('aHalf', new THREE.Float32BufferAttribute(new Float32Array(geo.getAttribute('position').count).fill(half), 1));
       }
-      const m = new THREE.InstancedMesh(geo, kit.mat.get(kit.matOf.get(piece)!)!, cap);
+      const m = new THREE.InstancedMesh(geo, instancedView(kit.mat.get(kit.matOf.get(piece)!)!), cap);
       m.name = `${label}:${piece}`;
       m.receiveShadow = true;
       // Paving lies flat on the causeway: its shadow falls only on itself. Planks neither: in the low
