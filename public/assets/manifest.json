@@ -11,9 +11,9 @@
       },
       "runner": {
         "file": "runner.high.glb",
-        "bytes": 1124484,
-        "v": "c372f597ee",
-        "src": "8fcf280c57"
+        "bytes": 1124928,
+        "v": "e0848f6964",
+        "src": "ede60ec88b"
       }
     },
     "mobile": {
@@ -25,9 +25,9 @@
       },
       "runner": {
         "file": "runner.mobile.glb",
-        "bytes": 1124484,
-        "v": "c372f597ee",
-        "src": "8df3daa022"
+        "bytes": 1124928,
+        "v": "e0848f6964",
+        "src": "bc1cb60f45"
       }
     }
   },

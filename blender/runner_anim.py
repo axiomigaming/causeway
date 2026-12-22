@@ -305,11 +305,11 @@ G_ACC = 9.81
 #   flex, lag    the trunk's give as each stance loads (rad), and how far the shoulders trail the pelvis (cycles)
 #   arm_f/arm_b  upper arm forward / back of the trunk at the peaks; el_f/el_b the elbow there
 RUN = dict(
-    v=6.6, ts=0.223, D=0.8, xtd=0.15, frames=96,
+    v=6.6, ts=0.223, D=0.8, xtd=0.15, frames=96, sig_swing=11.0,
     knee=(0.5, 0.98, 0.2),
     af=[(0.0, 0.06), (0.15, 0.0), (0.4, -0.06), (0.7, -0.4), (1.0, -0.95)],
-    swing=[(0.13, -0.3, 0.9, 0.45), (0.35, 0.2, 1.9, 0.2), (0.57, 0.86, 1.68, -0.08),
-           (0.7, 0.96, 1.28, -0.18), (0.86, 0.6, 1.02, -0.14)],
+    swing=[(0.13, -0.3, 0.95, 0.45), (0.35, 0.2, 2.05, 0.2), (0.56, 0.86, 1.98, -0.02),
+           (0.68, 0.95, 1.62, -0.12), (0.86, 0.62, 1.15, -0.14)],
     hp=0.18, hp_a=0.04, hyaw=0.14, hroll=0.09, lean=0.31, chest=1.2, head_down=0.12, flex=0.055, lag=0.05,
     arm_f=0.72, arm_b=-1.15, el_f=2.0, el_b=0.95, arm_out=0.17, curl=0.65, sway=0.012,
 )
@@ -317,9 +317,9 @@ SPRINT = dict(
     v=9.0, ts=0.193, D=0.8, xtd=0.15, frames=96, thigh_harm=4, sig_swing=12.0,
     knee=(0.5, 0.95, 0.2),
     af=[(0.0, -0.15), (0.3, -0.08), (0.5, -0.22), (0.75, -0.54), (1.0, -0.97)],
-    swing=[(0.13, -0.3, 0.98, 0.5), (0.37, 0.3, 2.25, 0.15), (0.56, 1.0, 1.95, -0.12),
-           (0.67, 1.12, 1.45, -0.2), (0.85, 0.76, 1.22, -0.15)],
-    hp=0.2, hp_a=0.04, hyaw=0.155, hroll=0.085, lean=0.38, chest=1.25, head_down=0.1, flex=0.05, lag=0.045,
+    swing=[(0.13, -0.3, 1.05, 0.5), (0.36, 0.34, 2.35, 0.15), (0.55, 1.1, 2.2, -0.05),
+           (0.67, 1.24, 1.84, -0.15), (0.85, 0.8, 1.35, -0.16)],
+    hp=0.215, hp_a=0.04, hyaw=0.155, hroll=0.085, lean=0.38, chest=1.25, head_down=0.1, flex=0.05, lag=0.045,
     arm_f=1.0, arm_b=-1.25, el_f=2.05, el_b=0.75, arm_out=0.15, curl=0.8, sway=0.01,
 )
 # The desperate all-out run of the top tiers: a longer reach, higher knees, a harder pump, more lean.
@@ -327,9 +327,9 @@ DASH = dict(
     v=12.0, ts=0.165, D=0.8, xtd=0.15, frames=96,
     knee=(0.5, 0.92, 0.2),
     af=[(0.0, -0.2), (0.3, -0.11), (0.5, -0.26), (0.75, -0.59), (1.0, -0.98)],
-    swing=[(0.13, -0.28, 1.0, 0.5), (0.38, 0.38, 2.35, 0.15), (0.56, 1.12, 2.05, -0.12),
-           (0.66, 1.25, 1.55, -0.22), (0.85, 0.84, 1.28, -0.15)],
-    hp=0.22, hp_a=0.04, hyaw=0.17, hroll=0.075, lean=0.46, chest=1.3, head_down=0.13, flex=0.045, lag=0.04,
+    swing=[(0.13, -0.28, 1.1, 0.5), (0.36, 0.42, 2.45, 0.15), (0.54, 1.22, 2.35, -0.05),
+           (0.66, 1.42, 2.0, -0.16), (0.84, 0.92, 1.48, -0.18)],
+    hp=0.26, hp_a=0.04, hyaw=0.17, hroll=0.075, lean=0.5, chest=1.3, head_down=0.13, flex=0.045, lag=0.04,
     arm_f=1.15, arm_b=-1.35, el_f=2.1, el_b=0.68, arm_out=0.15, curl=0.95, sway=0.009,
 )
 
@@ -542,6 +542,10 @@ def _reach(knee):
 
 
 PAW_GIVE = 0.6
+# How fast the leg may still be opening as it starts down (× the mean rate to its strike's length): slow, so
+# the shin stays folded under the high knee and opens only as the thigh comes down and back. (At 2 it kicked
+# out ahead with the thigh still up, nearly straight, 52 cm in front of the hips: a jogger's reach.)
+STRIKE_OPEN = 0.25
 R_PAW = None  # the longest the pawing leg gets: the hip-to-ankle reach at 5° of knee, a safety stop (set by configure): the curve itself turns before it
 
 
@@ -605,7 +609,7 @@ def _swing_leg(s, ph, t, G):
         # full rate, the curve overshot to the longest the leg reaches and held it there for a tenth of a cycle.)
         V1 = (PAW_GIVE * (r1p - r1) / e, (th1p - th1) / e)
         # The leg lengthens only into its strike: it never overreaches its length there and shortens back.
-        V0 = (max(0.0, min(V0[0], 2.0 * (r1 - r0) / h)), V0[1])
+        V0 = (max(0.0, min(V0[0], STRIKE_OPEN * (r1 - r0) / h)), V0[1])
         sN = (t - t0) / h
         b = (2 * sN ** 3 - 3 * sN ** 2 + 1, sN ** 3 - 2 * sN ** 2 + sN, -2 * sN ** 3 + 3 * sN ** 2, sN ** 3 - sN ** 2)
         rr = b[0] * r0 + b[1] * h * V0[0] + b[2] * r1 + b[3] * h * V1[0]
