@@ -666,7 +666,7 @@ export function patchBark(m: THREE.Material): void {
         `#include <normal_fragment_maps>
         if (uBarkReady > 0.0) {
           float bdist = length(vViewPosition);
-          float k = 1.0 - smoothstep(6.0, 16.0, bdist);
+          float k = 1.0 - smoothstep(8.0, 24.0, bdist);
           if (k > 0.0) {
             vec3 wn0 = normalize(vBkN);
             // (Projected in the grain's frame: the furrows run along the root.)
@@ -675,9 +675,10 @@ export function patchBark(m: THREE.Material): void {
             vec3 bp = vBkPos * F;
             vec3 w = pow(abs(wn), vec3(4.0));
             w /= max(w.x + w.y + w.z, 1e-4);
-            vec4 a = bkTri(bp * 1.6, w, wn);
+            // (Drawn out along the grain: at one scale both ways the scan's plates read as an even speckle.)
+            vec4 a = bkTri(bp * vec3(1.5, 0.42, 1.5), w, wn);
             float fine = 1.0 - smoothstep(2.5, 7.0, bdist);
-            vec4 b = bkTri(bp * 4.3 + 0.41, w, wn);
+            vec4 b = bkTri(bp * vec3(4.1, 1.35, 4.1) + 0.41, w, wn);
             vec3 dw = F * (a.xyz * 1.6 + b.xyz * 0.7 * fine);
             vec3 bn2 = normal + (mat3(viewMatrix) * dw) * k;
             float bl = length(bn2);
@@ -689,7 +690,7 @@ export function patchBark(m: THREE.Material): void {
         }`,
       );
   };
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|bark29`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|bark32`;
   sm.needsUpdate = true;
 }
 
