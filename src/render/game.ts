@@ -4,7 +4,7 @@ import { autoCeiling, isMobile, QUALITY, type QualityLevel } from '../config/qua
 import { multiplierAtSmooth } from '../engine/curve';
 import { Rng, hashString } from '../engine/rng';
 import { loadKit, pickAssetSet, wind, type Kit } from '../world/assets';
-import { SkyCube, tuneTextures, warmUp } from './perf';
+import { rehearse, SkyCube, tuneTextures, warmUp } from './perf';
 import { FrameGovernor, GpuProbe } from './governor';
 import { installShadowEdgeFade } from './shadows';
 import { LeanShadows } from './leanShadows';
@@ -474,14 +474,10 @@ export class Game {
     this.newWorld('title');
     this.resize();
     onProgress(0.97, 'Lighting the way');
-    // Compile every program now so the first collapse does not hitch.
-    const probe = this.debris.spawn('gate_0', new THREE.Matrix4().makeTranslation(0, -50, 0), new THREE.Vector3(), new THREE.Vector3(), () => null);
-    this.debris.spawn('rock_mid_0', new THREE.Matrix4().makeTranslation(0, -50, 0), new THREE.Vector3(), new THREE.Vector3(), () => null);
-    this.debris.spawn('shard_0', new THREE.Matrix4().makeTranslation(0, -50, 0), new THREE.Vector3(), new THREE.Vector3(), () => null, { mat: 'floor' });
     // Full anisotropy, trilinear mips and the right colour space on every world texture.
     this.textureReport = tuneTextures(this.renderer, [scene, ...this.track.variantGroups()], this.kit.mat.values());
-    await this.renderer.compileAsync(scene, this.rig.camera);
-    // perf: upload every section variant's geometry and every kit texture now, not mid-run.
+    // perf: every program and every upload now, not at the first fall, splash or escape.
+    await rehearse(this.renderer, scene, this.rig.camera, this.rehearsalCast(), this.sun);
     warmUp(this.renderer, [scene, ...this.track.variantGroups()], this.kit.mat.values());
     this.debris.clear();
     this.ledgeCracks.clear();
@@ -4690,6 +4686,34 @@ export class Game {
   private crashClock = 0;
   /** Plain dressed stone for the ledge's trough (floor or wall), made once each. */
   private troughMats = new Map<string, THREE.Material>();
+  /** perf: what the scene does not hold at load but a round can bring on: a piece of each material, and the materials made for a fall. */
+  private rehearsalCast(): THREE.Mesh[] {
+    const { kit } = this;
+    const cast: THREE.Mesh[] = [];
+    const add = (geo: THREE.BufferGeometry | undefined, m: THREE.Material | undefined) => {
+      if (geo && m) cast.push(new THREE.Mesh(geo, m));
+    };
+    const seen = new Set<string>();
+    for (const [piece, geo] of kit.geo) {
+      const key = kit.matOf.get(piece) ?? '';
+      if (seen.has(key)) continue;
+      seen.add(key);
+      add(geo, kit.mat.get(key));
+    }
+    for (const piece of ['floor_0', 'wall_mid_0', 'wall_tall_0', 'debris_0', 'rubble_0', 'pillar_0']) {
+      add(kit.geo.get(piece), this.pierMaterial(piece, true));
+      add(kit.geo.get(piece), this.pierMaterial(piece));
+    }
+    for (const m of [this.troughMat('floor'), this.troughMat('wall'), this.troughBack(), this.crackMat]) add(this.crackGeo, m);
+    return cast;
+  }
+
+  private troughBack(): THREE.Material {
+    let m = this.troughMats.get('back');
+    if (!m) this.troughMats.set('back', (m = new THREE.MeshStandardMaterial({ color: 0x2a2019, roughness: 1, metalness: 0 })));
+    return m;
+  }
+
   private troughMat(kind: 'floor' | 'wall'): THREE.Material {
     let m = this.troughMats.get(kind);
     if (m) return m;
@@ -4876,8 +4900,7 @@ export class Game {
     // lagoon showed beyond the trough's far end).
     // (Behind the second course, and dark: what still shows through reads as shadowed depth, not
     // as a flat brown face.)
-    const back = (this.troughMats.get('back') as THREE.MeshStandardMaterial | undefined) ?? new THREE.MeshStandardMaterial({ color: 0x2a2019, roughness: 1, metalness: 0 });
-    this.troughMats.set('back', back);
+    const back = this.troughBack();
     for (const sd of [-1, 1]) {
       const side = new THREE.Mesh(boxAtDensity(0.3, depth + 0.6, len + 3, 3.2), back);
       side.position.set(sd * (W / 2 + 1.55), (depth + 0.6) / 2 - 0.6, 0);

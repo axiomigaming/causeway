@@ -104,6 +104,42 @@ function halfSize(src: THREE.Texture): THREE.Texture {
 }
 
 /**
+ * Compile every program a round can need, before the first one (perf round 9b).
+ *
+ * three keys a program by where it draws as well: `compileAsync` with no render target set compiled the
+ * whole scene for the screen (sRGB out), while the composer draws it into a linear half-float buffer. So
+ * the set made at load was never used, the first frame compiled its own, and whatever was hidden until
+ * then (spray, foam, the escape's light) compiled at its first use, mid-fall. The target is set first now.
+ * `cast`: meshes for the materials the scene does not hold yet. The depth programs (the shadow
+ * pass has its own) come from one real draw into a pixel.
+ */
+export async function rehearse(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, cast: THREE.Mesh[], sun: THREE.DirectionalLight): Promise<void> {
+  const group = new THREE.Group();
+  for (const m of cast) {
+    m.castShadow = m.receiveShadow = true;
+    m.frustumCulled = false;
+    group.add(m);
+  }
+  // (At the sun's target, a millimetre big: inside its shadow box, seen by nobody.)
+  group.position.copy(sun.target.position);
+  group.scale.setScalar(1e-3);
+  scene.add(group);
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  const parallel = renderer.extensions.has('KHR_parallel_shader_compile');
+  renderer.setRenderTarget(rt);
+  if (parallel) {
+    const done = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(null);
+    await done;
+    renderer.setRenderTarget(rt);
+  } else renderer.compile(scene, camera); // (compileAsync would warn, and wait for nothing.)
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  rt.dispose();
+  scene.remove(group);
+}
+
+/**
  * Upload everything the run can show before it starts: every texture of the given materials and
  * every geometry under `roots` (section variants are only instanced as the route grows, so without
  * this their first appearance uploads megabytes mid-run). Draws once into a 1×1 target with a plain
