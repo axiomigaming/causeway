@@ -280,8 +280,8 @@ function Settings({ onClose }: { onClose: () => void }) {
           onChange={(v) => setSettings({ quality: v, autoQuality: false })}
         />
         <div className="setting-row">
-          <span>Lower quality automatically if frames drop</span>
-          <button className="toggle" role="switch" aria-checked={st.autoQuality} onClick={() => flip({ autoQuality: !st.autoQuality })}>
+          <span>Adjust quality automatically</span>
+          <button className="toggle" role="switch" aria-checked={st.autoQuality} onClick={() => flip({ autoQuality: !st.autoQuality, autoMax: undefined })}>
             <span className="switch" />
           </button>
         </div>

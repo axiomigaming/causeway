@@ -271,6 +271,9 @@ async function cameraMotion(page, view) {
   let bad = 0;
   for (const c0 of cases.filter((x) => !only.length || only.includes(x.name))) for (const seed of seeds) {
     const c = { ...c0, name: c0.name };
+    // (FX round 9: the interface settled between cases. It takes the last case's card down on the wall clock, and the
+    // column it reports meanwhile is what the next fall is framed beside.)
+    await page.waitForTimeout(1200);
     await page.evaluate(
       ({ c, shake, seed }) => {
         const g = window.__game;

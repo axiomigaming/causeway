@@ -12,6 +12,7 @@ import { makeGroundGeometry, makeGroundMaterial } from './land';
 import { LOOKS, type Look } from './look';
 import { foamTime, makeFoamMaterial, makeFoamRing, makeFoamStrip, patchDryClip } from './water';
 import { fallFeet, makeFallsGeometry, makeWaterfallMaterial } from './waterfall';
+import { compactVertices } from './compact';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 import { causticUniforms, ensureDetailMap, patchBark, patchCliff, patchLensKeep, patchNearFade, patchRock, patchWetStone, updateCaustics } from './caustics';
 import { upgradeLeafMaterial } from './foliage';
@@ -326,6 +327,20 @@ export function isUnderWay(layout: Pick<Layout, 'turn' | 'dy'>, piece: string, b
  * Walkable tiles, drawn as one InstancedMesh per piece so any tile can be removed on its own.
  * Instances stay densely packed (swap-remove), so the GPU draws exactly the live tiles.
  */
+/**
+ * perf (round 9b): the same material, seen by the renderer as another. three keeps one current program a
+ * material; drawn instanced (the paving) and not (the sections) in the same frame, it rebuilt the
+ * program's key, a string of the whole shader patch, at every switch: ~7 times and ~115 KB a frame.
+ * The view reads everything through to the original, so a world's tint reaches both.
+ */
+const views = new WeakMap<THREE.Material, THREE.Material>();
+let viewId = 1e6;
+function instancedView(m: THREE.Material): THREE.Material {
+  let v = views.get(m);
+  if (!v) views.set(m, (v = Object.create(m, { id: { value: viewId++ } }) as THREE.Material));
+  return v;
+}
+
 class TileSystem {
   readonly meshes = new Map<string, THREE.InstancedMesh>();
   private owners = new Map<string, TileSlot[]>();
@@ -342,7 +357,7 @@ class TileSystem {
         const half = Math.max(Math.abs(geo.boundingBox!.min.x), Math.abs(geo.boundingBox!.max.x));
         geo.setAttribute('aHalf', new THREE.Float32BufferAttribute(new Float32Array(geo.getAttribute('position').count).fill(half), 1));
       }
-      const m = new THREE.InstancedMesh(geo, kit.mat.get(kit.matOf.get(piece)!)!, cap);
+      const m = new THREE.InstancedMesh(geo, instancedView(kit.mat.get(kit.matOf.get(piece)!)!), cap);
       m.name = `${label}:${piece}`;
       m.receiveShadow = true;
       // Paving lies flat on the causeway: its shadow falls only on itself. Planks neither: in the low
@@ -513,13 +528,13 @@ export class Track {
         const layout = buildLayout(type, `${type}#${i}`, density, undefined, ruin);
         const full = density.foliage >= 1 && density.scenery >= 1;
         const solidLayout = full ? layout : buildLayout(type, `${type}#${i}`, { foliage: 1, scenery: 1 }, undefined, ruin);
-        list.push({ layout, solidLayout, key: `${type}#${i}`, group: this.mergeProps(layout), inUse: 0 });
+        list.push({ layout, solidLayout, key: `${type}#${i}`, ...this.mergeVariant(layout), inUse: 0 });
         onStep?.(++done, total);
         await new Promise((r) => setTimeout(r, 0));
       }
       next.set(type, list);
     }
-    for (const vs of this.variants.values()) for (const v of vs) this.retired.push(v.group, ...(v.flat ? [v.flat] : []), ...(v.flatAt?.values() ?? []));
+    for (const vs of this.variants.values()) for (const v of vs) this.retired.push(v.group, ...(v.flat && v.flat !== v.group ? [v.flat] : []), ...(v.flatAt?.values() ?? []));
     this.variants = next;
   }
 
@@ -545,6 +560,17 @@ export class Track {
     return list;
   }
   private underCache = new WeakMap<Layout, Layout['props']>();
+
+  /**
+   * perf (round 9b): on the lightest tier a water section is only ever drawn without the near/far split
+   * (see spawn): that merge is the variant's group from the start. The split one was built, uploaded
+   * (~100 MB over all variants) and never drawn, and the one that was drawn was merged mid-run.
+   */
+  private mergeVariant(layout: Layout): Pick<Variant, 'group' | 'flat'> {
+    if (this.density.scenery >= 0.5 || layout.ground) return { group: this.mergeProps(layout) };
+    const group = this.mergeProps(layout, true);
+    return { group, flat: group };
+  }
 
   private mergeProps(layout: Layout, flat = false, farDy = 0): THREE.Group {
     // Near the path (walls, pillars, arches) casts shadows; scenery out over the water does not,
@@ -610,6 +636,7 @@ export class Track {
       for (const g of geos) g.dispose();
       if (!merged) continue;
       merged.computeBoundingSphere();
+      if (this.density.scenery < 1) compactVertices(merged); // perf: phones' vertex memory
       const [mat, zone] = key.split('|') as [string, string];
       const mesh = new THREE.Mesh(merged, this.kit.mat.get(mat)!);
       mesh.name = key;
@@ -667,9 +694,9 @@ export class Track {
     const layout = buildLayout(type, seed, this.density, undefined, ruin, opts);
     const full = this.density.foliage >= 1 && this.density.scenery >= 1;
     const solidLayout = full ? layout : buildLayout(type, seed, { foliage: 1, scenery: 1 }, undefined, ruin, opts);
-    const group = this.mergeProps(layout);
-    this.retired.push(group);
-    return { layout, solidLayout, key: `${type}#open${nth ? nth + 1 : ''}`, group, inUse: 0 };
+    const merged = this.mergeVariant(layout);
+    this.retired.push(merged.group);
+    return { layout, solidLayout, key: `${type}#open${nth ? nth + 1 : ''}`, ...merged, inUse: 0 };
   }
   private worldSeed = '';
   private openingDone = false;
@@ -899,7 +926,9 @@ export class Track {
       if (sec.lods) {
         // Far masonry: the simplified version once the section starts LOD_AT m ahead (or lies as far
         // behind); the full one nearer. The bound is a few centimetres: under a pixel at that range.
-        const far = !this.farLodOff && (sec.s0 > s + LOD_AT || sec.s0 + sec.len < s - LOD_AT);
+        // (perf round 9b: nearer on the lightest tier, whose frame is smaller: ~5 cm there is about a pixel.)
+        const at = this.density.scenery < 0.5 ? 46 : LOD_AT;
+        const far = !this.farLodOff && (sec.s0 > s + at || sec.s0 + sec.len < s - at);
         for (const m of sec.lods) m.geometry = far ? m.userData.lod : m.userData.full;
       }
       if (!sec.grit) continue;

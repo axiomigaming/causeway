@@ -47,6 +47,11 @@ const PROTECT = /* glsl */ `
  */
 const SPEED_BLUR = false;
 
+const RGB = ['r', 'g', 'b'];
+const XY = ['x', 'y'];
+const XYZ = ['x', 'y', 'z'];
+const XYZW = ['x', 'y', 'z', 'w'];
+
 class NanGuardEffect extends Effect {
   constructor() {
     super(
@@ -701,13 +706,24 @@ class SharpenEffect extends Effect {
       /* glsl */ `
       uniform float sharpness;
       vec3 casIn(vec3 c) { return c / (1.0 + c); }
+      // perf (round 9): where nothing samples the raw render before this pass (Low), the NaN guard runs
+      // here on the five taps instead of as a full-screen pass of its own (same test as NanGuardEffect).
+      vec3 casSafe(vec3 c) {
+      #ifdef GUARD
+        bool bad = any(isnan(c)) || any(isinf(c)) || c.r != c.r || c.g != c.g || c.b != c.b;
+        return bad ? vec3(0.0) : min(c, vec3(64000.0));
+      #else
+        return c;
+      #endif
+      }
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-        if (sharpness < 0.001) { outputColor = inputColor; return; }
-        vec3 e = casIn(max(inputColor.rgb, 0.0));
-        vec3 b = casIn(max(texture2D(inputBuffer, uv + vec2(0.0, texelSize.y)).rgb, 0.0));
-        vec3 d = casIn(max(texture2D(inputBuffer, uv - vec2(texelSize.x, 0.0)).rgb, 0.0));
-        vec3 f = casIn(max(texture2D(inputBuffer, uv + vec2(texelSize.x, 0.0)).rgb, 0.0));
-        vec3 h = casIn(max(texture2D(inputBuffer, uv - vec2(0.0, texelSize.y)).rgb, 0.0));
+        vec3 c0 = casSafe(inputColor.rgb);
+        if (sharpness < 0.001) { outputColor = vec4(c0, inputColor.a); return; }
+        vec3 e = casIn(max(c0, 0.0));
+        vec3 b = casIn(max(casSafe(texture2D(inputBuffer, uv + vec2(0.0, texelSize.y)).rgb), 0.0));
+        vec3 d = casIn(max(casSafe(texture2D(inputBuffer, uv - vec2(texelSize.x, 0.0)).rgb), 0.0));
+        vec3 f = casIn(max(casSafe(texture2D(inputBuffer, uv + vec2(texelSize.x, 0.0)).rgb), 0.0));
+        vec3 h = casIn(max(casSafe(texture2D(inputBuffer, uv - vec2(0.0, texelSize.y)).rgb), 0.0));
         vec3 mn = min(e, min(min(b, d), min(f, h)));
         vec3 mx = max(e, max(max(b, d), max(f, h)));
         vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
@@ -906,17 +922,23 @@ export class Post {
     this.composer.multisampling = Math.min(q.msaa, this.renderer.capabilities.maxSamples);
     this.composer.addPass(this.renderPass);
     this.ssr = q.waterReflections > 0 ? new WaterReflectEffect(q.waterReflections) : null;
-    // The guard runs first, on the raw render, so nothing downstream ever sees a NaN pixel.
-    // Its own pass: the effects after it sample their input buffer directly, so it must be written first.
-    this.composer.addPass(new EffectPass(this.camera, new NanGuardEffect()));
-    if (this.ssr) this.composer.addPass(new EffectPass(this.camera, this.ssr));
     this.shafts = q.godRays > 0 ? new SunShaftsEffect(q.godRays) : null;
     this.ao = q.ao > 0 ? new DepthAOEffect(q.ao, this.camera, q.pixelRatioCap < 2 ? 0.5 : 1) : null;
     const lightFx = [this.ao, this.shafts].filter((e): e is DepthAOEffect | SunShaftsEffect => e !== null);
-    if (lightFx.length) this.composer.addPass(new EffectPass(this.camera, ...lightFx));
     this.cameraBlur = q.motionBlur === 'camera';
     this.blur = SPEED_BLUR && q.speedBlur ? new MotionBlurEffect(q.blurSamples, this.cameraBlur) : null;
     this.blurPass = this.blur ? new EffectPass(this.camera, this.blur) : null;
+    // The guard runs first, on the raw render, so nothing downstream ever sees a NaN pixel.
+    // Its own pass: the effects after it sample their input buffer directly, so it must be written first.
+    // perf (round 9): unless the first pass that reads the render is the final one and bloom is off
+    // (Low): there the sharpen guards its own taps (one full-screen half-float pass fewer per frame).
+    const ownGuard = !!(this.ssr || lightFx.length || this.blurPass || q.bloom);
+    if (ownGuard) {
+      this.sharpen.defines.delete('GUARD');
+      this.composer.addPass(new EffectPass(this.camera, new NanGuardEffect()));
+    } else this.sharpen.defines.set('GUARD', '1');
+    if (this.ssr) this.composer.addPass(new EffectPass(this.camera, this.ssr));
+    if (lightFx.length) this.composer.addPass(new EffectPass(this.camera, ...lightFx));
     if (this.blurPass) this.composer.addPass(this.blurPass);
     this.hasPrev = false;
     this.sharpenBase = q.sharpen;
@@ -936,6 +958,7 @@ export class Post {
     if (this.bloom) effects.push(this.bloom);
     effects.push(tone, this.grade, this.vignette);
     this.composer.addPass(new EffectPass(this.camera, ...effects));
+    this.checked = [this.blur, this.shafts, this.lens, this.ssr, this.ao, this.grade].filter((e): e is NonNullable<typeof e> => e !== null);
     if (q.smaa) this.composer.addPass(new EffectPass(this.camera, new SMAAEffect()));
     else if (q.fxaa) this.composer.addPass(new EffectPass(this.camera, new FXAAEffect()));
   }
@@ -1020,30 +1043,45 @@ export class Post {
   private warned = false;
   /** Every effect uniform finite: a stray NaN or Inf (one frame is enough) blacks out the image. */
   private sanitize(): void {
-    let bad = '';
-    for (const e of [this.blur, this.shafts, this.lens, this.ssr, this.ao, this.grade]) {
-      if (!e) continue;
-      for (const [k, u] of e.uniforms) {
-        const v = u.value as unknown;
-        if (typeof v === 'number') {
-          if (!Number.isFinite(v)) ((u.value = 0), (bad ||= k));
-        } else if (v && typeof v === 'object') {
-          const o = v as { isVector2?: boolean; isVector3?: boolean; isVector4?: boolean; isMatrix4?: boolean; isColor?: boolean; elements?: number[]; toArray?: () => number[] };
-          if (o.isMatrix4) {
-            if (!o.elements!.every(Number.isFinite)) ((v as THREE.Matrix4).identity(), (bad ||= k));
-          } else if ((o.isVector2 || o.isVector3 || o.isVector4 || o.isColor) && !o.toArray!().every(Number.isFinite)) {
-            (v as THREE.Vector4).fromArray(o.toArray!().map((x) => (Number.isFinite(x) ? x : 0)));
-            bad ||= k;
-          }
-        }
-      }
-    }
+    this.bad = '';
+    for (const e of this.checked) e.uniforms.forEach(this.checkUniform);
+    let bad = this.bad;
     if (this.bloom && !Number.isFinite(this.bloom.intensity)) ((this.bloom.intensity = 0.75), (bad ||= 'bloom'));
     if (bad && !this.warned) {
       this.warned = true;
       console.warn(`post: non-finite uniform '${bad}' reset`);
     }
   }
+
+  /** The effects whose uniforms sanitize() checks (set by build: no array per frame). */
+  private checked: Effect[] = [];
+  private bad = '';
+  private checkUniform = (u: THREE.Uniform, k: string): void => {
+    let bad = '';
+    {
+      {
+        const v = u.value as unknown;
+        if (typeof v === 'number') {
+          if (!Number.isFinite(v)) ((u.value = 0), (bad ||= k));
+        } else if (v && typeof v === 'object') {
+          // (perf round 9: no arrays per uniform per frame; components checked in place.)
+          const o = v as { isVector2?: boolean; isVector3?: boolean; isVector4?: boolean; isMatrix4?: boolean; isColor?: boolean; elements?: number[] } & Record<string, number>;
+          if (o.isMatrix4) {
+            if (!o.elements!.every(Number.isFinite)) ((v as THREE.Matrix4).identity(), (bad ||= k));
+          } else if (o.isVector2 || o.isVector3 || o.isVector4 || o.isColor) {
+            const keys = o.isColor ? RGB : o.isVector4 ? XYZW : o.isVector3 ? XYZ : XY;
+            for (let i = 0; i < keys.length; i++) {
+              if (!Number.isFinite(o[keys[i]!])) {
+                o[keys[i]!] = 0;
+                bad ||= k;
+              }
+            }
+          }
+        }
+      }
+    }
+    this.bad ||= bad;
+  };
 
   private updateSun(): void {
     this.sun ??= this.scene.getObjectByName('sunDisc') ?? null;

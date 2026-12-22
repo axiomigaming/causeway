@@ -46,6 +46,18 @@ function delivery(): Plugin {
       if (c.command === 'build') throw new Error(msg);
       c.logger.warn(msg);
     },
+    // The font is asked for by the page itself, so it is there when the title is first drawn (no swap).
+    // (Not the renderer's chunks: they would share the line with the few that draw the title.)
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, ctx) {
+        const out = Object.keys(ctx.bundle ?? {});
+        const at = (re: RegExp) => out.filter((f) => re.test(f)).map((f) => `./${f}`);
+        return [
+          ...at(/archivo-latin-wdth-normal-[\w-]+\.woff2$/).map((href) => ({ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: true, href }, injectTo: 'head' as const })),
+        ];
+      },
+    },
     closeBundle() {
       for (const f of SOURCES) rmSync(join(outDir, 'assets', f), { force: true });
     },

@@ -1,15 +1,8 @@
 // One family: Archivo (Omnibus-Type, OFL), variable in weight (100–900) and width (62–125 %),
-// self-hosted as its Latin subset (woff2), preloaded, font-display: swap.
+// self-hosted as its Latin subset (woff2), preloaded by index.html (vite.config.ts), font-display: swap.
 import archivoLatin from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
 import './ui/styles.css';
 {
-  const pre = document.createElement('link');
-  pre.rel = 'preload';
-  pre.as = 'font';
-  pre.type = 'font/woff2';
-  pre.crossOrigin = 'anonymous';
-  pre.href = archivoLatin;
-  document.head.appendChild(pre);
   const face = new FontFace('Archivo', `url(${archivoLatin}) format('woff2')`, { weight: '100 900', stretch: '62% 125%', display: 'swap' });
   document.fonts.add(face);
   void face.load().catch(() => {});
@@ -20,6 +13,8 @@ import { AudioEngine } from './audio/engine';
 import { WorkerRoundService } from './service/WorkerRoundService';
 import { Controller } from './state/controller';
 import { useStore } from './state/store';
+import { startAssets } from './config/assetSet';
+import { autoCeiling, isMobile } from './config/quality';
 import { App } from './ui/App';
 import { Ctl } from './ui/context';
 
@@ -41,15 +36,23 @@ async function boot() {
   const forced = params.get('q') as typeof store.settings.quality | null;
   if (forced && ['low', 'medium', 'high', 'ultra'].includes(forced)) store.setSettings({ quality: forced, autoQuality: false });
   const quality = useStore.getState().settings.quality;
-  const audio = new AudioEngine();
+  startAssets(quality);
+  // The first sounds (1.1 MB, asked for as the engine is made) wait for the models: on a phone's line they
+  // cost the first picture a second. They come in while the world is being laid.
+  let sound: AudioEngine | null = null;
+  const theSound = () => (sound ??= new AudioEngine());
   const service = new WorkerRoundService({ seed: params.get('seed') });
   // three.js and the world load as a separate chunk, so the title and loading bar paint first.
   const { Game } = await import('./render/game');
   const [game] = await Promise.all([
-    Game.create(canvas, quality, (progress, label) => useStore.getState().set({ loading: { progress, label } })),
+    Game.create(canvas, quality, (progress, label) => {
+      if (progress > 0.7) theSound();
+      useStore.getState().set({ loading: { progress, label } });
+    }),
     // The session is cheap; fetch it alongside the assets.
     service.connect(),
   ]);
+  const audio = theSound();
   const ctl = new Controller(service, game, audio);
   await ctl.connect();
   game.sounds = audio;
@@ -61,11 +64,15 @@ async function boot() {
     audio.setLevels(s);
     game.motion = s.motion;
     game.autoQuality = s.autoQuality;
+    game.governor.ceiling = s.autoMax?.tier ?? autoCeiling(isMobile());
     if (s.quality !== game.quality) game.applyQuality(s.quality);
   };
-  game.onQualityDrop = (to) => {
-    useStore.getState().setSettings({ quality: to });
-    useStore.getState().toast(`Graphics lowered to ${to} to keep the run smooth.`);
+  // Quietly: the picture's tier is the game's business, not the player's (Settings shows it).
+  game.onAutoTier = (to, down) => useStore.getState().setSettings({ quality: to, ...(down ? { autoMax: { tier: to, at: Date.now() } } : {}) });
+  let gone = 0;
+  game.onContext = (lost) => {
+    window.clearTimeout(gone);
+    if (lost) gone = window.setTimeout(() => useStore.getState().toast('The picture was lost. Reload the page once this run has settled.', 'warn'), 6000);
   };
   useStore.subscribe((s, prev) => {
     if (s.settings !== prev.settings) apply();

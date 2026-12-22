@@ -12,7 +12,31 @@ import { WATER_Y } from './water';
  */
 export const MAX_FEET = 6;
 
+/**
+ * perf (round 9b): value noise from a tile. The stone's weathering, families, moss, puddles and
+ * swash take up to thirteen taps of it a pixel; computed, each was four hashes through a sine, some
+ * forty operations, the most expensive thing on a phone's screen. The same noise is one bilinear
+ * fetch of its lattice of random values (256 cells a repeat, the fade curve kept: see pdN).
+ */
+const NOISE = 256;
+function noiseLattice(): THREE.DataTexture {
+  const d = new Uint8Array(NOISE * NOISE);
+  let s = 0x9e3779b9;
+  for (let i = 0; i < d.length; i++) {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), s | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    d[i] = (t ^ (t >>> 14)) >>> 24;
+  }
+  const tex = new THREE.DataTexture(d, NOISE, NOISE, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export const causticUniforms = {
+  uNoise: { value: noiseLattice() },
   uCausticTime: { value: 0 },
   uCausticStrength: { value: 1 },
   /** Scanned detail normals on the near stone (0 = off: the lightest tier). */
@@ -121,11 +145,10 @@ float causticAt(vec2 w, float t) {
   c = 1.17 - pow(c, 1.4);
   return min(pow(abs(c), 8.0), 8.0);
 }
-float pdH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+uniform sampler2D uNoise;
 float pdN(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(pdH(i), pdH(i + vec2(1, 0)), f.x), mix(pdH(i + vec2(0, 1)), pdH(i + vec2(1, 1)), f.x), f.y);
+  vec2 i = floor(p), f = p - i;
+  return texture2D(uNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) * ${(1 / NOISE).toFixed(8)}).r;
 }
 float wetAt(vec3 p) {
   float h = p.y - (${WATER_Y.toFixed(3)});
@@ -643,7 +666,7 @@ export function patchBark(m: THREE.Material): void {
         `#include <normal_fragment_maps>
         if (uBarkReady > 0.0) {
           float bdist = length(vViewPosition);
-          float k = 1.0 - smoothstep(6.0, 16.0, bdist);
+          float k = 1.0 - smoothstep(8.0, 24.0, bdist);
           if (k > 0.0) {
             vec3 wn0 = normalize(vBkN);
             // (Projected in the grain's frame: the furrows run along the root.)
@@ -652,9 +675,10 @@ export function patchBark(m: THREE.Material): void {
             vec3 bp = vBkPos * F;
             vec3 w = pow(abs(wn), vec3(4.0));
             w /= max(w.x + w.y + w.z, 1e-4);
-            vec4 a = bkTri(bp * 1.6, w, wn);
+            // (Drawn out along the grain: at one scale both ways the scan's plates read as an even speckle.)
+            vec4 a = bkTri(bp * vec3(1.5, 0.42, 1.5), w, wn);
             float fine = 1.0 - smoothstep(2.5, 7.0, bdist);
-            vec4 b = bkTri(bp * 4.3 + 0.41, w, wn);
+            vec4 b = bkTri(bp * vec3(4.1, 1.35, 4.1) + 0.41, w, wn);
             vec3 dw = F * (a.xyz * 1.6 + b.xyz * 0.7 * fine);
             vec3 bn2 = normal + (mat3(viewMatrix) * dw) * k;
             float bl = length(bn2);
@@ -666,7 +690,7 @@ export function patchBark(m: THREE.Material): void {
         }`,
       );
   };
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|bark29`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|bark32`;
   sm.needsUpdate = true;
 }
 

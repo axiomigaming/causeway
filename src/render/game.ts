@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { qaWorldSeed } from '../world/qa';
-import { QUALITY, type QualityLevel } from '../config/quality';
+import { autoCeiling, isMobile, QUALITY, type QualityLevel } from '../config/quality';
 import { multiplierAtSmooth } from '../engine/curve';
 import { Rng, hashString } from '../engine/rng';
 import { loadKit, pickAssetSet, wind, type Kit } from '../world/assets';
-import { DynamicResolution, tuneTextures, warmUp } from './perf';
+import { rehearse, SkyCube, tuneTextures, warmUp } from './perf';
+import { FrameGovernor, GpuProbe } from './governor';
 import { installShadowEdgeFade } from './shadows';
+import { LeanShadows } from './leanShadows';
 import { ContactShadow } from './contact';
 import { installAtmosphere, patchFogUniforms, setAtmosphereMist, setAtmosphereSun, setSkyLook } from '../world/atmosphere';
 import { causticUniforms, patchWetStone, ensureDetailMap } from '../world/caustics';
@@ -276,8 +278,8 @@ export class Game {
   private cosmetic = new Rng(1);
   private qualityLevel: QualityLevel;
   private fading: { dir: 1 | -1; done?: () => void } | null = null;
-  private frameTimes: number[] = [];
-  onQualityDrop: (to: QualityLevel) => void = () => {};
+  /** The governor changed the tier (down: the one above is more than this device holds). */
+  onAutoTier: (to: QualityLevel, down: boolean) => void = () => {};
   autoQuality = true;
   motion: 'full' | 'reduced' = 'full';
 
@@ -320,15 +322,17 @@ export class Game {
 
   private async init(onProgress: (p: number, label: string) => void) {
     onProgress(0.02, 'Unearthing the ruins');
-    this.kit = await loadKit((a, b) => onProgress(0.05 + 0.65 * (a / b), 'Unearthing the ruins'), pickAssetSet(this.qualityLevel)); // perf: asset set by tier/device
+    const assetSet = pickAssetSet(this.qualityLevel);
+    this.kit = await loadKit((a, b) => onProgress(0.05 + 0.65 * (a / b), 'Unearthing the ruins'), assetSet); // perf: asset set by tier/device
     const q = QUALITY[this.qualityLevel];
     const { scene, kit } = this;
 
-    scene.background = kit.backdrop;
     kit.backdrop.mapping = THREE.EquirectangularReflectionMapping;
+    // perf (round 9): the sky as a 1024 cube without depth (three's own conversion: 2048 + depth, 224 MB).
+    this.sky = new SkyCube(this.renderer, kit.backdrop, assetSet === 'mobile');
+    scene.background = this.sky.texture;
     scene.backgroundIntensity = 0.92; // round 8: a deeper sky, less of a pale veil over the top of the frame
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    scene.environment = pmrem.fromEquirectangular(kit.env).texture;
+    this.lightFromSky();
     // The sky fills the shade; sunlit sandstone bounces warm light back into it, so shade reads
     // warm umber (as in the references), never grey.
     scene.environmentIntensity = 0.2; // round 11: deeper shade
@@ -339,7 +343,6 @@ export class Game {
     // the camera sees (the runner's back, the wall faces) would sit in flat shade.
     this.fill.position.set(0, 0.35, 1);
     scene.add(this.fill, this.fill.target);
-    pmrem.dispose();
     // World art: height fog with sun in-scattering (replaces three's fog chunks before compile).
     installAtmosphere(scene, kit.sunDir);
 
@@ -376,7 +379,7 @@ export class Game {
     this.sunDisc = sunDisc;
     scene.add(sunDisc);
 
-    this.water = new Water(kit.backdrop, this.sunDir);
+    this.water = new Water(this.sky.water, this.sunDir);
     scene.add(this.water.mesh);
     this.track = new Track(kit);
     scene.add(this.track.root);
@@ -391,6 +394,8 @@ export class Game {
       }
     };
     scene.add(this.debris.root);
+    this.lean = new LeanShadows(kit, this.track, () => this.s, this.sun, this.debris.root); // perf: phones' sun shadows
+    scene.add(this.lean.root);
     this.runner = new Runner(kit);
     this.runner.rootMotion = true;
     this.runner.onFootstep = (foot, k) => this.footstep(foot, k);
@@ -461,18 +466,16 @@ export class Game {
     onProgress(0.72, 'Laying the causeway');
     await this.track.prepare({ foliage: q.foliageDensity, scenery: q.sceneryDensity }, (i, n) => onProgress(0.72 + 0.23 * (i / n), 'Laying the causeway'));
     this.post = new Post(this.renderer, scene, this.rig.camera, q);
+    this.lean.warm();
+    this.lean.addFigure(this.runner.root);
     this.applyQuality(this.qualityLevel, false);
     this.newWorld('title');
     this.resize();
     onProgress(0.97, 'Lighting the way');
-    // Compile every program now so the first collapse does not hitch.
-    const probe = this.debris.spawn('gate_0', new THREE.Matrix4().makeTranslation(0, -50, 0), new THREE.Vector3(), new THREE.Vector3(), () => null);
-    this.debris.spawn('rock_mid_0', new THREE.Matrix4().makeTranslation(0, -50, 0), new THREE.Vector3(), new THREE.Vector3(), () => null);
-    this.debris.spawn('shard_0', new THREE.Matrix4().makeTranslation(0, -50, 0), new THREE.Vector3(), new THREE.Vector3(), () => null, { mat: 'floor' });
     // Full anisotropy, trilinear mips and the right colour space on every world texture.
     this.textureReport = tuneTextures(this.renderer, [scene, ...this.track.variantGroups()], this.kit.mat.values());
-    await this.renderer.compileAsync(scene, this.rig.camera);
-    // perf: upload every section variant's geometry and every kit texture now, not mid-run.
+    // perf: every program and every upload now, not at the first fall, splash or escape.
+    await rehearse(this.renderer, scene, this.rig.camera, this.rehearsalCast(), this.sun);
     warmUp(this.renderer, [scene, ...this.track.variantGroups()], this.kit.mat.values());
     this.debris.clear();
     this.ledgeCracks.clear();
@@ -481,14 +484,54 @@ export class Game {
       this.ledgeBed = null;
       this.water.setDry(null);
     }
-    void probe;
     onProgress(1, 'Ready');
     document.addEventListener('visibilitychange', this.onVisibility);
+    // (After three's own listeners, which rebuild its state.)
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
     this.clock.start();
     this.loop();
   }
 
+  /** The environment's prefiltered light, from the kit's HDR. */
+  private lightFromSky(): void {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromEquirectangular(this.kit.env).texture;
+    pmrem.dispose();
+  }
+
+  /** The GPU took the context away (memory pressure, a driver reset, a long spell in the background) or gave it back. */
+  onContext: (lost: boolean) => void = () => {};
+  private lost = false;
+  private onContextLost = () => {
+    this.lost = true;
+    // (Let go of now: a delete after the restore would name the old context's objects.)
+    this.scene.environment?.dispose();
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
+    this.onContext(true);
+  };
+  /**
+   * three uploads geometry, images and programs again by itself; what was drawn once and kept only on
+   * the GPU is drawn again here: the sky's cube, the environment's light, the sun's map. The round never
+   * stopped (it runs on the server's clock), so the picture picks it up where it now is.
+   */
+  private onContextRestored = () => {
+    this.onContext(false);
+    this.renderer.setRenderTarget(null);
+    this.lightFromSky();
+    this.sky.convert();
+    void rehearse(this.renderer, this.scene, this.rig.camera, this.rehearsalCast(), this.sun).finally(() => {
+      this.probe = null;
+      this.governor.rest();
+      this.clock.getDelta();
+      this.lost = false;
+    });
+  };
+
   private sunDisc!: THREE.Mesh;
+  private sky!: SkyCube;
+  private lean!: LeanShadows;
   /** QA: what tuneTextures changed, and any colour-space mismatches it saw. */
   textureReport: { changed: number; mismatches: string[] } = { changed: 0, mismatches: [] };
 
@@ -648,15 +691,17 @@ export class Game {
   private onVisibility = () => {
     this.visible = document.visibilityState === 'visible';
     if (this.visible) this.clock.getDelta();
+    this.governor.rest();
   };
 
   // ------------------------------------------------------------------ quality
   applyQuality(level: QualityLevel, rebuildTrack = true): void {
     this.qualityLevel = level;
     const q = QUALITY[level];
-    this.dynRes.reset(q.minRenderScale); // perf
+    this.governor.reset(level, q.minRenderScale); // perf
     this.renderer.shadowMap.enabled = q.shadows;
     this.sun.castShadow = q.shadows;
+    this.lean.set(q.shadows && q.casters !== 'full', q.casters === 'leaves');
     this.sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null as unknown as THREE.WebGLRenderTarget;
@@ -676,6 +721,7 @@ export class Game {
     const sc = this.sun.shadow.camera;
     sc.left = sc.bottom = -q.shadowExtent;
     sc.right = sc.top = q.shadowExtent;
+    sc.far = q.casters === 'full' ? 130 : 88; // perf: what stands far behind him throws its shadow away from him
     sc.updateProjectionMatrix();
     this.post.build(q);
     this.resize();
@@ -684,7 +730,6 @@ export class Game {
         if (this.stage === 'title' || this.stage === 'setup') this.newWorld(this.stage);
       });
     }
-    this.frameTimes.length = 0;
   }
 
   /** Effect and debris budgets from the tier and the motion setting. */
@@ -703,7 +748,7 @@ export class Game {
     const w = Math.max(1, this.canvas.clientWidth);
     const h = Math.max(1, this.canvas.clientHeight);
     // perf: the tier caps the pixel ratio; dynamic resolution scales below that cap.
-    const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, QUALITY[this.qualityLevel].pixelRatioCap) * this.dynRes.scale);
+    const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, QUALITY[this.qualityLevel].pixelRatioCap) * this.governor.scale);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.post?.setSize(w, h);
@@ -3713,8 +3758,8 @@ export class Game {
   // ------------------------------------------------------------------ frame
   private loop = (): void => {
     this.raf = requestAnimationFrame(this.loop);
-    if (!this.visible || this.paused) return;
-    const real = Math.min(this.clock.getDelta(), 1);
+    if (!this.visible || this.paused || this.lost) return;
+    const real = (this.interval = Math.min(this.clock.getDelta(), 1));
     // A fall or an escape plays on real time even on a device (or a capture) drawing a frame or two
     // a second: the beat is stepped in ≤ 50 ms slices (physics stays stable) and drawn once. Elsewhere
     // a frame stays clamped to 50 ms, as before (the run is bound to the round clock anyway).
@@ -4285,7 +4330,7 @@ export class Game {
         // body (one came to rest through his head and shoulders). Not before: the side hit's stone strikes him.
         if (this.stage === 'crash' && this.crashKind === 'rockfall' && this.crashClock > 1.0) {
           const head = this.limbBones.find((o) => o.name === 'head');
-          if (this.debris.keepOut.length === 0) for (let k = 0; k < 3; k++) this.debris.keepOut.push({ c: new THREE.Vector3(), r: 0 });
+          if (this.debris.keepOut.length === 0) for (let k = 0; k < 7; k++) this.debris.keepOut.push({ c: new THREE.Vector3(), r: 0 });
           const ko = this.debris.keepOut;
           ko[0]!.c.setFromMatrixPosition(hips.matrixWorld);
           ko[0]!.r = 0.32;
@@ -4294,6 +4339,20 @@ export class Game {
           ko[1]!.r = 0.28;
           ko[2]!.c.lerpVectors(ko[0]!.c, ko[1]!.c, 0.5);
           ko[2]!.r = 0.32;
+          // FX round 9 (coordinator, a rockfall's end shot in world 3: pale planes over his legs): and out of the
+          // way between the lens and him. A block off a wall came to rest beside him, a metre or two from the lens,
+          // and stood across half the frame. A corridor as wide as the view is there (the figure's part of it, on
+          // landscape), with room for a block's corners past the radius the stones are held to be. Grown over
+          // most of a second, so what is in the way already rolls aside.
+          const cam = this.rig.camera;
+          const clear = THREE.MathUtils.smoothstep(this.crashClock, 1.0, 1.9);
+          const across = Math.min(0.45, Math.tan((cam.fov * Math.PI) / 360) * cam.aspect);
+          const far = cam.position.distanceTo(ko[0]!.c);
+          for (let k = 0; k < 4; k++) {
+            const u = k * 0.19;
+            ko[3 + k]!.c.lerpVectors(cam.position, ko[0]!.c, u);
+            ko[3 + k]!.r = (0.6 + u * far * across) * clear;
+          }
         } else if (this.debris.keepOut.length) this.debris.keepOut.length = 0;
       }
       subject = this.subjPos.copy(rp).add(this.subjOff);
@@ -4535,35 +4594,31 @@ export class Game {
     this.sounds.run(I, this.stage === 'run', this.speed);
     if (!render) return;
     this.renderer.info.reset();
+    this.lean.update();
     this.post.render(rawDt);
-    this.govern(performance.now() - t0, rawDt);
+    this.govern(t0);
   }
 
-  // perf: dynamic resolution first; the tier steps down only when the scale is at its floor.
-  private dynRes = new DynamicResolution();
+  // perf: the render scale first, then the tier (see FrameGovernor); never in the fall's or the escape's shot.
+  readonly governor = new FrameGovernor('low', autoCeiling(isMobile()));
+  private probe: GpuProbe | null = null;
+  /** The last frame's real interval (s), before the presentation clamps it. */
+  private interval = 0;
   private tension = 0;
   private lastRunTier = 0;
   private rushAcc = 0;
   private tmpRush = new THREE.Vector3();
-  private govern(ms: number, dt: number) {
+  private govern(t0: number) {
     if (!this.autoQuality || this.paused) return;
-    if (this.dynRes.sample(dt * 1000)) this.resize();
-    if (!this.dynRes.atFloor) {
-      this.frameTimes.length = 0;
-      return;
+    this.probe ??= new GpuProbe(this.renderer.getContext() as WebGL2RenderingContext);
+    this.probe.mark(t0);
+    const moment = this.stage === 'crash' || this.stage === 'cashout' || this.fading ? 'shot' : this.stage === 'title' || this.stage === 'setup' ? 'quiet' : 'run';
+    const act = this.governor.sample(this.interval * 1000, this.probe.take(), moment);
+    if (act === 'scale') this.resize();
+    else if (act) {
+      this.applyQuality(this.governor.tier, false);
+      this.onAutoTier(this.governor.tier, act === 'down');
     }
-    this.frameTimes.push(dt * 1000);
-    if (this.frameTimes.length < 180) return;
-    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
-    this.frameTimes.length = 0;
-    const order: QualityLevel[] = ['low', 'medium', 'high', 'ultra'];
-    const i = order.indexOf(this.qualityLevel);
-    if (avg > 26 && i > 0) {
-      const to = order[i - 1]!;
-      this.applyQuality(to, false);
-      this.onQualityDrop(to);
-    }
-    void ms;
   }
 
   /**
@@ -4681,6 +4736,34 @@ export class Game {
   private crashClock = 0;
   /** Plain dressed stone for the ledge's trough (floor or wall), made once each. */
   private troughMats = new Map<string, THREE.Material>();
+  /** perf: what the scene does not hold at load but a round can bring on: a piece of each material, and the materials made for a fall. */
+  private rehearsalCast(): THREE.Mesh[] {
+    const { kit } = this;
+    const cast: THREE.Mesh[] = [];
+    const add = (geo: THREE.BufferGeometry | undefined, m: THREE.Material | undefined) => {
+      if (geo && m) cast.push(new THREE.Mesh(geo, m));
+    };
+    const seen = new Set<string>();
+    for (const [piece, geo] of kit.geo) {
+      const key = kit.matOf.get(piece) ?? '';
+      if (seen.has(key)) continue;
+      seen.add(key);
+      add(geo, kit.mat.get(key));
+    }
+    for (const piece of ['floor_0', 'wall_mid_0', 'wall_tall_0', 'debris_0', 'rubble_0', 'pillar_0']) {
+      add(kit.geo.get(piece), this.pierMaterial(piece, true));
+      add(kit.geo.get(piece), this.pierMaterial(piece));
+    }
+    for (const m of [this.troughMat('floor'), this.troughMat('wall'), this.troughBack(), this.crackMat]) add(this.crackGeo, m);
+    return cast;
+  }
+
+  private troughBack(): THREE.Material {
+    let m = this.troughMats.get('back');
+    if (!m) this.troughMats.set('back', (m = new THREE.MeshStandardMaterial({ color: 0x2a2019, roughness: 1, metalness: 0 })));
+    return m;
+  }
+
   private troughMat(kind: 'floor' | 'wall'): THREE.Material {
     let m = this.troughMats.get(kind);
     if (m) return m;
@@ -4867,8 +4950,7 @@ export class Game {
     // lagoon showed beyond the trough's far end).
     // (Behind the second course, and dark: what still shows through reads as shadowed depth, not
     // as a flat brown face.)
-    const back = (this.troughMats.get('back') as THREE.MeshStandardMaterial | undefined) ?? new THREE.MeshStandardMaterial({ color: 0x2a2019, roughness: 1, metalness: 0 });
-    this.troughMats.set('back', back);
+    const back = this.troughBack();
     for (const sd of [-1, 1]) {
       const side = new THREE.Mesh(boxAtDensity(0.3, depth + 0.6, len + 3, 3.2), back);
       side.position.set(sd * (W / 2 + 1.55), (depth + 0.6) / 2 - 0.6, 0);
@@ -5103,6 +5185,8 @@ export class Game {
   dispose(): void {
     cancelAnimationFrame(this.raf);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.renderer.dispose();
   }
 }
