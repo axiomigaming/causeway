@@ -10,7 +10,7 @@ import { installShadowEdgeFade } from './shadows';
 import { LeanShadows } from './leanShadows';
 import { ContactShadow } from './contact';
 import { installAtmosphere, patchFogUniforms, setAtmosphereMist, setAtmosphereSun, setSkyLook } from '../world/atmosphere';
-import { causticUniforms, patchWetStone, ensureDetailMap } from '../world/caustics';
+import { causticUniforms, lensKeepDepth, patchWetStone, ensureDetailMap } from '../world/caustics';
 import { Rain } from './rain';
 import { resetMood, setWorldDrive, stepMood, worldMood, worldTierUp } from '../world/mood';
 import { Debris } from '../world/debris';
@@ -4737,6 +4737,7 @@ export class Game {
   /** Plain dressed stone for the ledge's trough (floor or wall), made once each. */
   private troughMats = new Map<string, THREE.Material>();
   /** perf: what the scene does not hold at load but a round can bring on: a piece of each material, and the materials made for a fall. */
+  private logShadow: THREE.Material | null = null;
   private rehearsalCast(): THREE.Mesh[] {
     const { kit } = this;
     const cast: THREE.Mesh[] = [];
@@ -4755,6 +4756,14 @@ export class Game {
       add(kit.geo.get(piece), this.pierMaterial(piece));
     }
     for (const m of [this.troughMat('floor'), this.troughMat('wall'), this.troughBack(), this.crackMat]) add(this.crackGeo, m);
+    // (The jumped log's own shadow: each log lets go of its material, and the program with it, unless one is kept.)
+    const log = kit.geo.get('log_fallen_0');
+    if (log) {
+      add(log, kit.mat.get(kit.matOf.get('log_fallen_0') ?? ''));
+      this.logShadow ??= lensKeepDepth({ value: 1 }, new THREE.Vector2());
+      cast[cast.length - 1]!.customDepthMaterial = this.logShadow;
+    }
+    cast.push(...this.track.landmarks.rehearsal());
     return cast;
   }
 

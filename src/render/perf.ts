@@ -116,7 +116,8 @@ function halfSize(src: THREE.Texture): THREE.Texture {
 export async function rehearse(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, cast: THREE.Mesh[], sun: THREE.DirectionalLight): Promise<void> {
   const group = new THREE.Group();
   for (const m of cast) {
-    m.castShadow = m.receiveShadow = true;
+    m.castShadow = true;
+    m.receiveShadow = !m.userData.unshaded; // (part of the program's key)
     m.frustumCulled = false;
     group.add(m);
   }
