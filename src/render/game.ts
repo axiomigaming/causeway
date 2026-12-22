@@ -4285,7 +4285,7 @@ export class Game {
         // body (one came to rest through his head and shoulders). Not before: the side hit's stone strikes him.
         if (this.stage === 'crash' && this.crashKind === 'rockfall' && this.crashClock > 1.0) {
           const head = this.limbBones.find((o) => o.name === 'head');
-          if (this.debris.keepOut.length === 0) for (let k = 0; k < 3; k++) this.debris.keepOut.push({ c: new THREE.Vector3(), r: 0 });
+          if (this.debris.keepOut.length === 0) for (let k = 0; k < 7; k++) this.debris.keepOut.push({ c: new THREE.Vector3(), r: 0 });
           const ko = this.debris.keepOut;
           ko[0]!.c.setFromMatrixPosition(hips.matrixWorld);
           ko[0]!.r = 0.32;
@@ -4294,6 +4294,15 @@ export class Game {
           ko[1]!.r = 0.28;
           ko[2]!.c.lerpVectors(ko[0]!.c, ko[1]!.c, 0.5);
           ko[2]!.r = 0.32;
+          // FX round 9 (coordinator, a rockfall's end shot in world 3: pale faceted planes over his legs): and out of
+          // the lens's own place and its line to him. The close-in brought the lens down among the fallen
+          // stones, into one or against it, and its near plane cut them open. Grown over most of a second, so a
+          // stone in the way rolls aside.
+          const clear = THREE.MathUtils.smoothstep(this.crashClock, 1.0, 1.9);
+          for (let k = 0; k < 4; k++) {
+            ko[3 + k]!.c.lerpVectors(this.rig.camera.position, ko[0]!.c, k * 0.26);
+            ko[3 + k]!.r = (k === 0 ? 0.8 : 0.42) * clear;
+          }
         } else if (this.debris.keepOut.length) this.debris.keepOut.length = 0;
       }
       subject = this.subjPos.copy(rp).add(this.subjOff);
