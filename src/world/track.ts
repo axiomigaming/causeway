@@ -12,6 +12,7 @@ import { makeGroundGeometry, makeGroundMaterial } from './land';
 import { LOOKS, type Look } from './look';
 import { foamTime, makeFoamMaterial, makeFoamRing, makeFoamStrip, patchDryClip } from './water';
 import { fallFeet, makeFallsGeometry, makeWaterfallMaterial } from './waterfall';
+import { compactVertices } from './compact';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 import { causticUniforms, ensureDetailMap, patchBark, patchCliff, patchLensKeep, patchNearFade, patchRock, patchWetStone, updateCaustics } from './caustics';
 import { upgradeLeafMaterial } from './foliage';
@@ -621,6 +622,7 @@ export class Track {
       for (const g of geos) g.dispose();
       if (!merged) continue;
       merged.computeBoundingSphere();
+      if (this.density.scenery < 1) compactVertices(merged); // perf: phones' vertex memory
       const [mat, zone] = key.split('|') as [string, string];
       const mesh = new THREE.Mesh(merged, this.kit.mat.get(mat)!);
       mesh.name = key;

@@ -14,8 +14,7 @@ import type { Kit } from '../world/assets';
  * laid into one buffer, rewritten only when a section comes or goes: one draw call in all.
  *
  * The stand-in is visible only while the shadow map is drawn (switched on by the light's
- * updateMatrices, which three calls inside the shadow pass, and off again before the next frame's
- * main pass), and hangs off a group of its own, so nothing that probes the world's geometry (the
+ * updateMatrices, which three calls inside the shadow pass, and off again once it is drawn), and hangs off a group of its own, so nothing that probes the world's geometry (the
  * camera's guards, the crash director) ever sees it. The runner, set pieces and debris cast as
  * themselves. Nothing here is baked into the world's build: a section's stand-in is made from its
  * layout the first time it comes near.
@@ -128,6 +127,9 @@ export class LeanShadows {
     this.mesh.name = 'shadowOutline';
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
+    this.mesh.onAfterShadow = () => {
+      this.root.visible = false;
+    };
     this.root.add(this.mesh);
     void MeshoptSimplifier.ready.then(() => (this.ready = true)).catch(() => {});
     const shadow = light.shadow;
