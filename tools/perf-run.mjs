@@ -52,7 +52,7 @@ const browser = await chromium.launch({
 
 /** Instrumentation installed before any page script: WebGL program/texture/buffer accounting, React commits, long tasks, first screen draw. */
 function instrument() {
-  const P = (window.__perf = { link: 0, linkMs: 0, compile: 0, uploads: 0, uploadBytes: 0, texMem: 0, rbMem: 0, bufMem: 0, textures: 0, buffers: 0, commits: 0, long: [], firstScreenDraw: 0, firstPaint: 0, readyAt: 0, titleAt: 0, draws: 0 });
+  const P = (window.__perf = { link: 0, linkMs: 0, compile: 0, uploads: 0, uploadBytes: 0, texMem: 0, rbMem: 0, bufMem: 0, textures: 0, buffers: 0, commits: 0, long: [], cls: 0, firstScreenDraw: 0, firstPaint: 0, readyAt: 0, titleAt: 0, draws: 0 });
   const BPP = { 0x8058: 4, 0x8c43: 4, 0x881a: 8, 0x8814: 16, 0x8051: 4, 0x8c41: 4, 0x8229: 1, 0x822b: 2, 0x822d: 2, 0x822f: 4, 0x822e: 4, 0x8230: 8, 0x8881: 6, 0x8c3a: 4, 0x8c3d: 4, 0x88f0: 4, 0x81a6: 4, 0x8cac: 4, 0x81a5: 2, 0x8d48: 1, 0x8cad: 8 };
   const typeBytes = (type) => (type === 0x140b || type === 0x8d61 ? 2 : type === 0x1406 ? 4 : 1);
   const chans = (fmt) => ({ 0x1908: 4, 0x1907: 4, 0x1903: 1, 0x8227: 2, 0x1909: 1, 0x190a: 2, 0x1906: 1, 0x1902: 4, 0x84f9: 4 })[fmt] ?? 4;
@@ -276,6 +276,9 @@ function instrument() {
       for (const e of l.getEntries()) P.long.push([Math.round(e.startTime), Math.round(e.duration)]);
     }).observe({ type: 'longtask', buffered: true });
     new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) P.cls = Math.round((P.cls + e.value) * 1e4) / 1e4;
+    }).observe({ type: 'layout-shift', buffered: true });
+    new PerformanceObserver((l) => {
       for (const e of l.getEntries()) if (e.name === 'first-contentful-paint') P.firstPaint = e.startTime;
     }).observe({ type: 'paint', buffered: true });
   } catch {}
@@ -373,7 +376,8 @@ async function modeLoad() {
       if (e.responseEnd <= P.readyAt) beforeReady += n;
     }
     const g = window.__game;
-    return { fcp: Math.round(P.firstPaint), title: Math.round(P.titleAt), firstFrame: Math.round(P.firstScreenDraw), ready: Math.round(P.readyAt), domContentLoaded: Math.round(nav.domContentLoadedEventEnd), loadEvent: Math.round(nav.loadEventEnd), bytesTotal: total, bytesBeforeReady: beforeReady, kinds, programs: g.renderer.info.programs?.length ?? 0, link: P.link, texMem: P.texMem, rbMem: P.rbMem, bufMem: P.bufMem, heap: performance.memory?.usedJSHeapSize ?? 0, long: P.long.length, longMax: Math.max(0, ...P.long.map((l) => l[1])), longList: P.long.filter((l) => l[1] > 200), afterReady: { link: P.link - P.atReady.link, uploads: P.uploads - P.atReady.uploads, uploadMB: Math.round((P.uploadBytes - P.atReady.uploadBytes) / 104857.6) / 10 }, pixelRatio: g.renderer.getPixelRatio(), quality: g.quality };
+    const span = (re) => { const e = performance.getEntriesByType('resource').find((x) => re.test(x.name)); return e ? [Math.round(e.startTime), Math.round(e.responseEnd)] : null; };
+    return { net: { three: span(/three-/), game: span(/game-/), kit: span(/kit\./), runner: span(/runner\./), font: span(/woff2/), env: span(/env\./) }, cls: P.cls, fcp: Math.round(P.firstPaint), title: Math.round(P.titleAt), firstFrame: Math.round(P.firstScreenDraw), ready: Math.round(P.readyAt), domContentLoaded: Math.round(nav.domContentLoadedEventEnd), loadEvent: Math.round(nav.loadEventEnd), bytesTotal: total, bytesBeforeReady: beforeReady, kinds, programs: g.renderer.info.programs?.length ?? 0, link: P.link, texMem: P.texMem, rbMem: P.rbMem, bufMem: P.bufMem, heap: performance.memory?.usedJSHeapSize ?? 0, long: P.long.length, longMax: Math.max(0, ...P.long.map((l) => l[1])), longList: P.long.filter((l) => l[1] > 200), afterReady: { link: P.link - P.atReady.link, uploads: P.uploads - P.atReady.uploads, uploadMB: Math.round((P.uploadBytes - P.atReady.uploadBytes) / 104857.6) / 10 }, pixelRatio: g.renderer.getPixelRatio(), quality: g.quality };
   });
   await ctx.close();
   return { ...r, wall, issues };
@@ -666,7 +670,7 @@ for (const m of modes) {
   for (let i = 0; i < repeat; i++) {
     const t = Date.now();
     const r = await RUN[m]();
-    const line = JSON.stringify({ label, url: URL, mode: m, q, view, w, h, dpr, net, rep: i, secs: Math.round((Date.now() - t) / 1000), ...r });
+    const line = JSON.stringify({ label, url: URL, mode: m, q, view, w, h, dpr, throttle: net, rep: i, secs: Math.round((Date.now() - t) / 1000), ...r });
     console.log(line);
     if (jsonOut) appendFileSync(jsonOut, line + '\n');
   }

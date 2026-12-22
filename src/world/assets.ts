@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import manifest from '../../public/assets/manifest.json';
-import type { QualityLevel } from '../config/quality';
+import { ASSETS as BASE, assetBytes, assetUrl as url, manifest, takeEarly, type AssetSet } from '../config/assetSet';
+export { pickAssetSet } from '../config/assetSet';
 
 /** Everything the world is built from. Loaded once; geometry and materials are shared. */
 export interface Kit {
@@ -19,33 +19,8 @@ export interface Kit {
 
 export type Progress = (loaded: number, total: number) => void;
 
-const BASE = `${import.meta.env.BASE_URL}assets/`;
-
 /** Wind uniforms shared by every foliage material. */
 export const wind = { uTime: { value: 0 }, uStrength: { value: 1 } };
-
-/**
- * Which compressed asset set to download (see tools/optimize-assets.mjs): "mobile" (1K textures) for
- * phones, the Low tier, Save-Data and small-memory devices; "high" (2K) otherwise. `?assets=` overrides.
- */
-export type AssetSet = keyof typeof manifest.sets;
-export function pickAssetSet(quality: QualityLevel): AssetSet {
-  const forced = new URLSearchParams(location.search).get('assets');
-  if (forced && forced in manifest.sets) return forced as AssetSet;
-  const nav = navigator as Navigator & { connection?: { saveData?: boolean }; deviceMemory?: number };
-  const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;
-  if (quality === 'low' || phone || nav.connection?.saveData || (nav.deviceMemory ?? 8) <= 4) return 'mobile';
-  return 'high';
-}
-
-/** Hashed URL: the content hash rides in the query, so every file can be cached as immutable. */
-const url = (e: { file: string; v: string }) => `${BASE}${e.file}?v=${e.v}`;
-
-/** Bytes the first load downloads for a set (for honest progress before any response arrives). */
-export function assetBytes(set: AssetSet): number {
-  const s = manifest.sets[set];
-  return s.kit.bytes + s.runner.bytes + manifest.shared.backdrop.bytes + manifest.shared.env.bytes + manifest.shared.backdropMeta.bytes;
-}
 
 export async function loadKit(onProgress: Progress, set: AssetSet = 'high'): Promise<Kit> {
   const files = manifest.sets[set];
@@ -88,12 +63,35 @@ export async function loadKit(onProgress: Progress, set: AssetSet = 'high'): Pro
       ),
     );
   };
+  // perf: the models are asked for by main.tsx while this chunk is still on its way (see startAssets).
+  const model = async <T,>(e: { file: string; v: string; bytes: number }): Promise<T> => {
+    const u = url(e);
+    expected.set(u, e.bytes);
+    const res = await takeEarly(u);
+    if (!res.ok) throw new Error(`${e.file}: HTTP ${res.status}`);
+    const buf = new Uint8Array(e.bytes);
+    let n = 0;
+    let parts: Uint8Array[] | null = null; // (only if the host sent other than the manifest's bytes)
+    const reader = res.body!.getReader();
+    for (;;) {
+      const { done: end, value } = await reader.read();
+      if (end) break;
+      if (!parts && n + value.length <= buf.length) buf.set(value, n);
+      else (parts ??= [buf.slice(0, n)]).push(value);
+      n += value.length;
+      got.set(u, n);
+      report();
+    }
+    const data = parts ? await new Blob(parts as BlobPart[]).arrayBuffer() : n === buf.length ? buf.buffer : buf.buffer.slice(0, n);
+    done(u);
+    return (await gltf.parseAsync(data, BASE)) as T;
+  };
   const metaUrl = url(manifest.shared.backdropMeta);
   expected.set(metaUrl, manifest.shared.backdropMeta.bytes);
 
   const [kitG, runG, backdrop, env, meta] = await Promise.all([
-    load<{ scene: THREE.Group }>(gltf, files.kit),
-    load<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>(gltf, files.runner),
+    model<{ scene: THREE.Group }>(files.kit),
+    model<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>(files.runner),
     load<THREE.Texture>(new THREE.TextureLoader(manager), manifest.shared.backdrop),
     load<THREE.DataTexture>(new HDRLoader(manager), manifest.shared.env),
     fetch(metaUrl)
