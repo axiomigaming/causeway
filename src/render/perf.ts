@@ -1,63 +1,6 @@
 import * as THREE from 'three';
 
 /**
- * Dynamic resolution: trims the render scale (a multiplier on the tier's pixel-ratio cap) to hold a
- * 60 fps frame interval, and gives it back when there is headroom. The quality tier only steps down
- * once the scale is already at its floor (see Game.govern).
- */
-export class DynamicResolution {
-  /** Multiplier on the tier's pixel ratio, in [min, 1]. */
-  scale = 1;
-  private sum = 0;
-  private n = 0;
-  private good = 0;
-
-  constructor(
-    public min = 0.7,
-    /** Frame interval to hold (ms). */
-    public targetMs = 1000 / 60,
-    /** Frames per decision (~0.75 s at 60 fps): long enough to ignore a single hitch. */
-    private window = 45,
-  ) {}
-
-  get atFloor(): boolean {
-    return this.scale <= this.min + 1e-3;
-  }
-
-  reset(min = this.min): void {
-    this.min = min;
-    this.scale = 1;
-    this.sum = 0;
-    this.n = 0;
-    this.good = 0;
-  }
-
-  /** Feed one frame interval (ms). Returns true when the scale changed (the caller resizes). */
-  sample(dtMs: number): boolean {
-    this.sum += Math.min(dtMs, 100);
-    if (++this.n < this.window) return false;
-    const avg = this.sum / this.n;
-    this.sum = 0;
-    this.n = 0;
-    const prev = this.scale;
-    if (avg > this.targetMs * 1.25) {
-      // Pixel cost is ~quadratic in scale: step by the square root of the overshoot, at most 15 %.
-      this.scale = Math.max(this.min, this.scale * Math.max(0.85, Math.sqrt((this.targetMs * 1.1) / avg)));
-      this.good = 0;
-    } else if (avg < this.targetMs * 1.06 && this.scale < 1) {
-      // Climb back slowly (after ~2 s of headroom) so it does not oscillate.
-      if (++this.good >= 3) {
-        this.scale = Math.min(1, this.scale * 1.08);
-        this.good = 0;
-      }
-    } else this.good = 0;
-    // Quantise so small changes do not reallocate render targets.
-    this.scale = Math.round(this.scale * 20) / 20;
-    return this.scale !== prev;
-  }
-}
-
-/**
  * The sky panorama as the background cube (perf round 9). three converts an equirect background to a
  * cube render target `image.height` texels square with mipmaps and a depth buffer per face: for the
  * 4096×2048 panorama that was 2048² × 6 faces (128 MB of colour with mips, 96 MB of depth) on every

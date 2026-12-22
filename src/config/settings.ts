@@ -9,20 +9,22 @@ export interface Settings {
   motion: 'full' | 'reduced';
   cameraShake: boolean;
   autoQuality: boolean;
+  /** The highest tier this device has held (the governor stepped down from the one above), and when. */
+  autoMax?: { tier: QualityLevel; at: number };
   /** Vibration on phones that support it. */
   haptics: boolean;
 }
 
 const KEY = 'causeway.settings.v1';
 
-export function defaultSettings(): Settings {
+export function defaultSettings(quality = detectQuality()): Settings {
   const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   return {
     master: 0.8,
     music: 0.6,
     sfx: 0.85,
     muted: false,
-    quality: detectQuality(),
+    quality,
     motion: reduced ? 'reduced' : 'full',
     cameraShake: !reduced,
     autoQuality: true,
@@ -30,14 +32,18 @@ export function defaultSettings(): Settings {
   };
 }
 
+/** A lesson from the governor is worth this long (a phone was hot, a tab was busy). */
+const AUTO_MAX_MS = 7 * 24 * 3600 * 1000;
+
 export function loadSettings(): Settings {
-  const d = defaultSettings();
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return d;
-    return { ...d, ...(JSON.parse(raw) as Partial<Settings>) };
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Settings> | null;
+    if (!saved) return defaultSettings();
+    if (saved.autoMax && Date.now() - saved.autoMax.at > AUTO_MAX_MS) delete saved.autoMax;
+    // (The device is probed only when nothing is saved.)
+    return { ...defaultSettings(saved.quality), ...saved };
   } catch {
-    return d;
+    return defaultSettings();
   }
 }
 

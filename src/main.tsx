@@ -20,6 +20,7 @@ import { AudioEngine } from './audio/engine';
 import { WorkerRoundService } from './service/WorkerRoundService';
 import { Controller } from './state/controller';
 import { useStore } from './state/store';
+import { autoCeiling, isMobile } from './config/quality';
 import { App } from './ui/App';
 import { Ctl } from './ui/context';
 
@@ -61,12 +62,11 @@ async function boot() {
     audio.setLevels(s);
     game.motion = s.motion;
     game.autoQuality = s.autoQuality;
+    game.governor.ceiling = s.autoMax?.tier ?? autoCeiling(isMobile());
     if (s.quality !== game.quality) game.applyQuality(s.quality);
   };
-  game.onQualityDrop = (to) => {
-    useStore.getState().setSettings({ quality: to });
-    useStore.getState().toast(`Graphics lowered to ${to} to keep the run smooth.`);
-  };
+  // Quietly: the picture's tier is the game's business, not the player's (Settings shows it).
+  game.onAutoTier = (to, down) => useStore.getState().setSettings({ quality: to, ...(down ? { autoMax: { tier: to, at: Date.now() } } : {}) });
   useStore.subscribe((s, prev) => {
     if (s.settings !== prev.settings) apply();
   });

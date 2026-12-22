@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { qaWorldSeed } from '../world/qa';
-import { QUALITY, type QualityLevel } from '../config/quality';
+import { autoCeiling, isMobile, QUALITY, type QualityLevel } from '../config/quality';
 import { multiplierAtSmooth } from '../engine/curve';
 import { Rng, hashString } from '../engine/rng';
 import { loadKit, pickAssetSet, wind, type Kit } from '../world/assets';
-import { DynamicResolution, SkyCube, tuneTextures, warmUp } from './perf';
+import { SkyCube, tuneTextures, warmUp } from './perf';
+import { FrameGovernor, GpuProbe } from './governor';
 import { installShadowEdgeFade } from './shadows';
 import { ContactShadow } from './contact';
 import { installAtmosphere, patchFogUniforms, setAtmosphereMist, setAtmosphereSun, setSkyLook } from '../world/atmosphere';
@@ -276,8 +277,8 @@ export class Game {
   private cosmetic = new Rng(1);
   private qualityLevel: QualityLevel;
   private fading: { dir: 1 | -1; done?: () => void } | null = null;
-  private frameTimes: number[] = [];
-  onQualityDrop: (to: QualityLevel) => void = () => {};
+  /** The governor changed the tier (down: the one above is more than this device holds). */
+  onAutoTier: (to: QualityLevel, down: boolean) => void = () => {};
   autoQuality = true;
   motion: 'full' | 'reduced' = 'full';
 
@@ -652,13 +653,14 @@ export class Game {
   private onVisibility = () => {
     this.visible = document.visibilityState === 'visible';
     if (this.visible) this.clock.getDelta();
+    this.governor.rest();
   };
 
   // ------------------------------------------------------------------ quality
   applyQuality(level: QualityLevel, rebuildTrack = true): void {
     this.qualityLevel = level;
     const q = QUALITY[level];
-    this.dynRes.reset(q.minRenderScale); // perf
+    this.governor.reset(level, q.minRenderScale); // perf
     this.renderer.shadowMap.enabled = q.shadows;
     this.sun.castShadow = q.shadows;
     this.sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
@@ -688,7 +690,6 @@ export class Game {
         if (this.stage === 'title' || this.stage === 'setup') this.newWorld(this.stage);
       });
     }
-    this.frameTimes.length = 0;
   }
 
   /** Effect and debris budgets from the tier and the motion setting. */
@@ -707,7 +708,7 @@ export class Game {
     const w = Math.max(1, this.canvas.clientWidth);
     const h = Math.max(1, this.canvas.clientHeight);
     // perf: the tier caps the pixel ratio; dynamic resolution scales below that cap.
-    const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, QUALITY[this.qualityLevel].pixelRatioCap) * this.dynRes.scale);
+    const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, QUALITY[this.qualityLevel].pixelRatioCap) * this.governor.scale);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.post?.setSize(w, h);
@@ -3718,7 +3719,7 @@ export class Game {
   private loop = (): void => {
     this.raf = requestAnimationFrame(this.loop);
     if (!this.visible || this.paused) return;
-    const real = Math.min(this.clock.getDelta(), 1);
+    const real = (this.interval = Math.min(this.clock.getDelta(), 1));
     // A fall or an escape plays on real time even on a device (or a capture) drawing a frame or two
     // a second: the beat is stepped in ≤ 50 ms slices (physics stays stable) and drawn once. Elsewhere
     // a frame stays clamped to 50 ms, as before (the run is bound to the round clock anyway).
@@ -4540,34 +4541,29 @@ export class Game {
     if (!render) return;
     this.renderer.info.reset();
     this.post.render(rawDt);
-    this.govern(performance.now() - t0, rawDt);
+    this.govern(t0);
   }
 
-  // perf: dynamic resolution first; the tier steps down only when the scale is at its floor.
-  private dynRes = new DynamicResolution();
+  // perf: the render scale first, then the tier (see FrameGovernor); never in the fall's or the escape's shot.
+  readonly governor = new FrameGovernor('low', autoCeiling(isMobile()));
+  private probe: GpuProbe | null = null;
+  /** The last frame's real interval (s), before the presentation clamps it. */
+  private interval = 0;
   private tension = 0;
   private lastRunTier = 0;
   private rushAcc = 0;
   private tmpRush = new THREE.Vector3();
-  private govern(ms: number, dt: number) {
+  private govern(t0: number) {
     if (!this.autoQuality || this.paused) return;
-    if (this.dynRes.sample(dt * 1000)) this.resize();
-    if (!this.dynRes.atFloor) {
-      this.frameTimes.length = 0;
-      return;
+    this.probe ??= new GpuProbe(this.renderer.getContext() as WebGL2RenderingContext);
+    this.probe.mark(t0);
+    const moment = this.stage === 'crash' || this.stage === 'cashout' || this.fading ? 'shot' : this.stage === 'title' || this.stage === 'setup' ? 'quiet' : 'run';
+    const act = this.governor.sample(this.interval * 1000, this.probe.take(), moment);
+    if (act === 'scale') this.resize();
+    else if (act) {
+      this.applyQuality(this.governor.tier, false);
+      this.onAutoTier(this.governor.tier, act === 'down');
     }
-    this.frameTimes.push(dt * 1000);
-    if (this.frameTimes.length < 180) return;
-    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
-    this.frameTimes.length = 0;
-    const order: QualityLevel[] = ['low', 'medium', 'high', 'ultra'];
-    const i = order.indexOf(this.qualityLevel);
-    if (avg > 26 && i > 0) {
-      const to = order[i - 1]!;
-      this.applyQuality(to, false);
-      this.onQualityDrop(to);
-    }
-    void ms;
   }
 
   /**
