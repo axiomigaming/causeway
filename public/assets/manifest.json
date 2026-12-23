@@ -5,29 +5,29 @@
     "high": {
       "kit": {
         "file": "kit.high.glb",
-        "bytes": 13133172,
-        "v": "2fd194645f",
-        "src": "ebc521b354"
+        "bytes": 13137556,
+        "v": "b64afe9d1d",
+        "src": "6a3e2b4145"
       },
       "runner": {
         "file": "runner.high.glb",
-        "bytes": 1125524,
-        "v": "9b39168abc",
-        "src": "1398425b2e"
+        "bytes": 1125460,
+        "v": "cdd5d34dee",
+        "src": "0a4617c930"
       }
     },
     "mobile": {
       "kit": {
         "file": "kit.mobile.glb",
-        "bytes": 5649032,
-        "v": "ef6d146333",
-        "src": "bd7a4def79"
+        "bytes": 5650816,
+        "v": "d1936b0b49",
+        "src": "557ca9ebb0"
       },
       "runner": {
         "file": "runner.mobile.glb",
-        "bytes": 1125524,
-        "v": "9b39168abc",
-        "src": "9b56feb52c"
+        "bytes": 1125460,
+        "v": "cdd5d34dee",
+        "src": "9a4e34cc54"
       }
     }
   },

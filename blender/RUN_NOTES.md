@@ -164,3 +164,16 @@ stride too; the log jump's landing stance is solved on the floor (hand_back's `s
 * Start and escapes: the feet that bear him are keyed where they stand under the root's own launch or braking curve
   (`plant_legs`).
 * Clearances: python3 blender/qa_obstacle_clear.py (log ≥ 3.7 cm, pillar 5.5 cm, lintel 31 cm at the slowest floor).
+
+## Turns on the spot, the falls' first frames (anim round 10)
+
+* A fall starts on the stride's own legs: at clip frame 3-7 the right leg swings through and the left is behind, so the
+  first pose out of the stride puts the right leg in front (fall_pillar, fall_pillar_b, fall_drop had them swapped: the
+  thighs turned 43° a frame, twice). While a fall fades in, the runtime steps the fading stride at the falls' run-in
+  cadence (runner.ts FALL_CADENCE = CADENCE_F), not at the braked speed's.
+* `turn_to` is keyed every frame: he stands on the support foot (the lifted one never holds him up), its ball held where
+  it is, the turn mostly in the middle of each step.
+* A turn cut's planted foot is held at once and laid flat over ~3 frames (runner.ts FootLock.flat).
+* tools/motion-audit.mjs measures a planted foot by its sole (the heel's or the ball's travel, whichever stands), not the
+  ankle, which goes ~3 cm forward over a planted heel. `win<from>-<to> --w N` films any stretch of a run: left cuts at
+  win1005-1035 in world 3 (7x) and win1570-1600 in world 6 (23x), a right one at win345-385 in world 6 (1.8x).

@@ -167,10 +167,11 @@ def build_vine(rng):
         y, k = 1.0, 0
         x = x0 + 0.07 * math.sin(phase + y * 4.2) + 0.03 * math.sin(phase * 2.0 + y * 11.0)
         while y > end:
-            ny = y - 0.055
+            ny = y - 0.045
             nx = x0 + 0.07 * math.sin(phase + ny * 4.2) + 0.03 * math.sin(phase * 2.0 + ny * 11.0)
             # (The stem thins toward its tip.)
-            w = 0.03 * (0.55 + 0.45 * (y - end) / (1.0 - end))
+            # (World round 32: half as wide, and more leaves, longer and opened out to the sides: beside the lens the strand was a stalk.)
+            w = 0.016 * (0.55 + 0.45 * (y - end) / (1.0 - end))
             t0 = bmesh.new()
             t0.faces.new([t0.verts.new(c) for c in ((x - w, y + 0.004, -0.02), (x + w, y + 0.004, -0.02), (nx + w, ny, -0.02), (nx - w, ny, -0.02))])
             tone = hexcol(r.choice(("#5a5530", "#4c4a28", "#665c38")))
@@ -179,11 +180,11 @@ def build_vine(rng):
             if k > 0:
                 for sd in (-1, 1):
                     if r.random() < 0.82:
-                        a = math.radians(-90 + sd * r.uniform(22, 68))
-                        ln = r.uniform(0.11, 0.17) * (0.65 + 0.35 * t)
-                        _leaflet(bm, (x + sd * 0.012, y, 0.01 * (k % 3)), (math.cos(a) * 1.6, math.sin(a), r.uniform(-0.25, 0.25)), ln, 0.115 * (0.7 + 0.3 * t),
+                        a = math.radians(-90 + sd * r.uniform(38, 84))
+                        ln = r.uniform(0.15, 0.24) * (0.65 + 0.35 * t)
+                        _leaflet(bm, (x + sd * 0.012, y, 0.01 * (k % 3)), (math.cos(a) * 1.6, math.sin(a), r.uniform(-0.25, 0.25)), ln, 0.125 * (0.7 + 0.3 * t),
                                  hexcol(r.choice(("#4f6b2a", "#5b7a30", "#46602a", "#6a8638", "#3f5626"))), seg=4, curl=r.uniform(-0.25, 0.25))
-            if r.random() < 0.035:
+            if r.random() < 0.02:
                 _flower(bm, (x + r.uniform(-0.05, 0.05), y, 0.06), 0.045, r.choice(("#e9d9d2", "#d98a9a")))
             x, y, k = nx, ny, k + 1
     return bm

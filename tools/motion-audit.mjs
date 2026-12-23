@@ -25,7 +25,8 @@
 // again at the sprint's and the dash's tier (log5 … blocks20: the run-outs keyed on those strides), corner,
 // cash1.5, cash5, cash20, cash60, fall_start, and each crash variant: chasm0/1, gate0/1, rock0/1/2,
 // pillar0/1, trip0, ledge0 (a kind the build does not have yet is staged as whatever the game falls back to).
-// A crash name may carry a multiplier (ledge0@5: at 5x, not 3x); run1, run5, run20, run60 film a plain stretch of run there.
+// A crash name may carry a multiplier (ledge0@5: at 5x, not 3x); run1, run5, run20, run60 film a plain stretch of run there;
+// win<from>-<to> films any frames of a plain run (the corners it cuts in world --w).
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import * as THREE from 'three';
@@ -93,6 +94,9 @@ function seq(name) {
   }
   if (name === 'corner')
     return { name, sections: ['corridor', 'turnL', 'corridor', 'corridor', 'turnR', 'corridor', 'corridor'], events: [[L, 'lead']], from: runAt + 15, to: runAt + 300 };
+  // (Any window of a plain run, by frame: win990-1060. With --w: a corner the run cuts, at whatever tier it comes.)
+  const mw = /^win(\d+)-(\d+)$/.exec(name);
+  if (mw) return { name, events: [[L, 'lead']], from: Number(mw[1]), to: Number(mw[2]) };
   if (name.startsWith('cash')) {
     const m = Number(name.slice(4));
     const at = runAt + runFrames(m === 60 ? 62 : m);
@@ -222,6 +226,14 @@ const HELPER = () => {
     g.runner.root.updateMatrixWorld(true);
     return out;
   }
+  // The heel and the ball on the sole, in each foot bone's frame (from the bind pose, where the soles are flat).
+  const sole = Object.fromEntries(['L', 'R'].map((s) => {
+    const i = names.indexOf(`foot${s}`), t = names.indexOf(`toe${s}`);
+    const A = new V().setFromMatrixPosition(bindWorld[i]);
+    const d = new V().setFromMatrixPosition(bindWorld[t]).sub(A).setY(0).normalize();
+    const inv = new M4().copy(bindWorld[i]).invert();
+    return [s, [-0.07, 0.12].map((x) => A.clone().addScaledVector(d, x).add(new V(0, -0.1, 0)).applyMatrix4(inv))];
+  }));
   function sample(f) {
     g.runner.root.updateMatrixWorld(true);
     const cam = g.rig.camera;
@@ -251,6 +263,7 @@ const HELPER = () => {
       q: bones.map((b) => [r6(b.quaternion.x), r6(b.quaternion.y), r6(b.quaternion.z), r6(b.quaternion.w)]),
       wp,
       cam: { p: v3(cam.getWorldPosition(tmp)), q: (() => { const q = cam.getWorldQuaternion(new Q4()); return [q.x, q.y, q.z, q.w].map(r6); })(), mode: r.mode },
+      sole: Object.fromEntries(['L', 'R'].map((s) => [`foot${s}`, sole[s].map((v) => v3(tmp.copy(v).applyMatrix4(byName[`foot${s}`].matrixWorld)))])),
       ndc,
       vis: g.runner.root.visible,
       band: [r6(-1 + 2 * (r.insetBottom ?? 0)), r6(1 - 2 * (r.insetTop ?? 0))],
@@ -397,7 +410,10 @@ function analyse(name, frames, meta, signs, opts = {}) {
       const lying = f.wp.hips && f.wp.hips[1] - f.grp[1] < 0.3;
       const planted = !lying && h < low[n] + TH.plantH && hp < low[n] + TH.plantH && Math.abs(h - hp) < TH.plantVy;
       if (planted && (f.stage === 'run' || f.stage === 'lead' || f.stage === 'setup' || f.stage === 'cashout')) {
-        const d = Math.hypot(f.wp[n][0] - p.wp[n][0], f.wp[n][2] - p.wp[n][2]);
+        // (Anim round 10: the sole's own travel, the heel's or the ball's, whichever stands: the ankle goes forward
+        // 3 cm a frame over a planted heel as the foot comes flat, and that is a step, not a skid.)
+        const go = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+        const d = f.sole ? Math.min(...f.sole[n].map((v, q) => go(v, p.sole[n][q]))) : go(f.wp[n], p.wp[n]);
         if (d > TH.slide) flag(f, 'slide', `${n} slides`, d, `${(d * 100).toFixed(1)} cm/frame while planted`);
       }
       if ((f.stage === 'run' || f.stage === 'setup') && h < low[n] - TH.sink) flag(f, 'slide', `${n} sinks`, low[n] - h, `${((low[n] - h) * 100).toFixed(0)} cm below the floor`);

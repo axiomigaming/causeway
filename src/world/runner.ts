@@ -74,6 +74,8 @@ export const OBSTACLES: Record<Obstacle, { from: number; to: number; duration: n
 };
 /** The stride cadence the moves were authored at (one stride cycle per ~0.51 s of clip time). */
 const OBST_CADENCE = 1.945;
+/** The cadence of the falls' run-in (strides/s of clip time): runner_anim.py CADENCE_F, 6 m/s on the run's stride. */
+const FALL_CADENCE = 6 / 3.587;
 /** The bank into a turn: at most BANK_MAX (rad), reached softly (BANK_SOFT, rad of physical lean). */
 const BANK_MAX = (18 * Math.PI) / 180;
 const BANK_SOFT = (15 * Math.PI) / 180;
@@ -515,6 +517,8 @@ interface FootLock {
   reach?: number;
   /** How far the floor guard has the leg while a fall blends in (0-1). */
   bend?: number;
+  /** How far a cut's planted foot has been turned level on the floor (0: as the clip has it, 1: flat). */
+  flat?: number;
 }
 
 /**
@@ -1142,7 +1146,11 @@ export class Runner {
     // (And while the stride is still fading out under the next clip: frozen on its phase, the arms and legs
     // of a fast run stopped dead mid-swing at the hand-over — the hands "jumped" 13 cm at a 62× cash-out.)
     const gaitFading = GAITS.some((g) => (this.weights.get(g) ?? 0) > 0.001);
-    if (this.current === 'run' || this.obst || gaitFading) this.phase = (this.phase + dt * cadence) % 1;
+    // (Anim round 10: under a fall the stride steps on at the fall's own run-in cadence. His speed is braked away in
+    // ~6 frames, and on the braked cadence the fading stride fell a fifth of a cycle behind the same stride in the
+    // clip: the blend of the two stopped and jerked the knees 25° in a frame.)
+    const step = this.current.startsWith('fall_') ? FALL_CADENCE : cadence;
+    if (this.current === 'run' || this.obst || gaitFading) this.phase = (this.phase + dt * step) % 1;
     if (dt > 0) {
       const a = (speed - this.speedPrev) / dt;
       this.accel += (THREE.MathUtils.clamp(a, -12, 12) - this.accel) * (1 - Math.exp(-dt * 4));
@@ -1944,6 +1952,7 @@ export class Runner {
           // in two frames, and eased in (63 % the first frame, out of reach the next) the clip's own foot,
           // keyed for a slower pace, slid 11 cm a frame through the plant (turn_cut_R at 12.6 m/s).
           if (cut) f.w = 1;
+          f.flat = cut ? 0 : 1;
         } else if (!stance) {
           f.locked = false;
           f.spent = false;
@@ -2033,7 +2042,16 @@ export class Runner {
         if (under > 0) target.y += under;
       }
       f.reach = H.distanceTo(target);
+      // (Anim round 10: held in place at once, a cut's foot comes flat over the next frames, as a foot does off its heel:
+      // laid flat in the frame it struck, the outside foot of every left cut turned 27-29°.)
+      const flat = (f.flat = cut ? (f.flat ?? 1) + (1 - (f.flat ?? 1)) * (1 - Math.exp(-dt * 20)) : 1);
+      const asKeyed = flat < 0.99 ? f.foot.getWorldQuaternion(new THREE.Quaternion()) : null;
       if (!this.solveLeg(f, target)) f.locked = false;
+      if (asKeyed) {
+        const q = f.foot.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(asKeyed);
+        f.foot.quaternion.slerpQuaternions(q, f.foot.quaternion.clone(), flat);
+        f.foot.updateMatrixWorld(true);
+      }
     }
   }
 

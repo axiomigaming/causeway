@@ -196,6 +196,11 @@ vec4 dtTri(vec3 p, vec3 w, vec3 n) {
 }`;
 
 const FRAG_DETAIL = /* glsl */ `
+#if defined(USE_MAP) && !defined(DETAIL_FAR)
+// (How far the atlas is magnified here: 0 at a texel a pixel, 1 from three pixels a texel. Out of the branch: derivatives.)
+vec2 dtTx = vMapUv * vec2(textureSize(map, 0));
+float soft = 1.0 - smoothstep(0.33, 0.95, max(length(dFdx(dtTx)), length(dFdy(dtTx))));
+#endif
 if (uDetail > 0.0 && uDetailReady > 0.0) {
   float dist = length(vViewPosition);
   #ifdef DETAIL_FAR
@@ -248,6 +253,19 @@ if (uDetail > 0.0 && uDetailReady > 0.0) {
     float cav = mix(a.w, a.w * (0.6 + 0.8 * b.w), fine);
     cav = mix(cav, cav * (0.7 + 0.6 * c3.w), finest);
     diffuseColor.rgb *= mix(1.0, 0.62 + 0.7 * cav, min(1.0, k * 1.2));
+    #if defined(USE_MAP) && !defined(DETAIL_FAR)
+    // World round 32: where the atlas is magnified past its texels (a boulder or a temple's steps beside the lens)
+    // its stains are soft blobs. Their edges are broken up by the scan (the atlas read again a texel or two off, by
+    // the scan's own relief) and its grain, which varies by 7 % only, is brought up to where it shows.
+    if (soft > 0.0) {
+      vec2 off = (vec2(a.x + a.z, a.y - a.z) + vec2(b.x + b.z, b.y - b.z) * fine + vec2(c3.x + c3.z, c3.y - c3.z) * finest) * 11.0;
+      vec2 sz = vec2(textureSize(map, 0));
+      vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+      float l0 = dot(textureLod(map, vMapUv, 0.0).rgb, lw), l1 = dot(textureLod(map, vMapUv + clamp(off, -2.5, 2.5) / sz, 0.0).rgb, lw);
+      float grain = (a.w - 0.79) + (b.w - 0.79) * fine + (c3.w - 0.79) * 1.3 * finest;
+      diffuseColor.rgb *= mix(1.0, clamp((l1 + 0.015) / (l0 + 0.015), 0.55, 1.7) * clamp(1.0 + 2.2 * grain, 0.55, 1.4), soft * min(1.0, k));
+    }
+    #endif
   }
 }
 #ifdef WET_EDGES
@@ -533,7 +551,7 @@ export function patchWetStone(m: THREE.Material, caustics = true, moss = false, 
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAG_WET}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${caustics ? FRAG_CAUSTIC : ''}`);
   };
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet31${blocks ? 'b' : ''}${calm ? 'q' : ''}${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet32${blocks ? 'b' : ''}${calm ? 'q' : ''}${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
   sm.needsUpdate = true;
 }
 
