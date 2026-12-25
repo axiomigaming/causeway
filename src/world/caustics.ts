@@ -347,6 +347,16 @@ const FRAG_SPEC_AA = /* glsl */ `
  * World round 31: standing water lies level. The puddles took the gloss of water on the slab's own pitted
  * normal, so a slab under one glittered like wet tar beside its dry neighbours, cut off at its joints.
  */
+/**
+ * World round 33: the sun's glint on wet rock and masonry is a sheen. On a facet that caught it whole it burned to
+ * white, and a wet cliff stood full of hard white shards. (Not the paving's: its glints lie on the way.)
+ */
+const FRAG_GLINT = /* glsl */ `
+{
+  float gl = dot(reflectedLight.directSpecular, vec3(0.2126, 0.7152, 0.0722));
+  reflectedLight.directSpecular *= 0.22 / (0.22 + gl);
+}`;
+
 const FRAG_PUDDLE_LEVEL = /* glsl */ `
 #ifdef WET_PUDDLES
 if (puddleK > 0.0) normal = normalize(mix(normal, normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0)), 0.94 * puddleK));
@@ -549,9 +559,10 @@ export function patchWetStone(m: THREE.Material, caustics = true, moss = false, 
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}\n${detail > 0 ? DETAIL_PARS : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${detail > 0 ? FRAG_DETAIL : ''}\n${puddles ? FRAG_PUDDLE_LEVEL : ''}\n${FRAG_SPEC_AA}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAG_WET}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${caustics ? FRAG_CAUSTIC : ''}`);
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${caustics ? FRAG_CAUSTIC : ''}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${edges ? '' : FRAG_GLINT}`);
   };
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet32${blocks ? 'b' : ''}${calm ? 'q' : ''}${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet33${blocks ? 'b' : ''}${calm ? 'q' : ''}${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
   sm.needsUpdate = true;
 }
 

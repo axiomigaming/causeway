@@ -32,7 +32,7 @@ if "--procedural" in sys.argv:
     sys.exit(0)
 
 import bpy  # noqa: E402
-from mathutils import Vector  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
 
 from common import reset, export_glb, textured_material, OUT, CACHE  # noqa: E402
 import char_sculpt as S  # noqa: E402
@@ -118,6 +118,60 @@ else:
     if not PREVIEW or "--save" in sys.argv:
         bpy.ops.file.pack_all()
         bpy.ops.wm.save_as_mainfile(filepath=MODEL_BLEND, compress=True)
+
+
+
+def gusset(rig, mesh):
+    """The seat of the jeans between the thighs. The cut that parts the legs (char_rig.unweld) goes up into the
+    crotch, and stood on parted feet a chink of sunlit floor showed through under the fly: a small patch of the jeans' own
+    cloth, carried by the hips, closes it."""
+    import bmesh
+    import numpy as np
+    if mesh.get("gusset"):
+        return
+    M = mesh.matrix_world.inverted()
+    b = rig.data.bones
+    z = 0.5 * (b["thigh.L"].head_local.z + b["thigh.R"].head_local.z)
+    y = 0.5 * (b["thigh.L"].head_local.y + b["thigh.R"].head_local.y)
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    me = mesh.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    uv = bm.loops.layers.uv.active
+    dl = bm.verts.layers.deform.active
+    # The cloth's texel: the thighs' inner faces just under the crotch, the middle one by colour.
+    im = bpy.data.images["runner_color"]
+    W, H = im.size
+    px = np.array(im.pixels[:], dtype=np.float32).reshape(H, W, 4)[..., :3]
+    cand = []
+    for f in bm.faces:
+        c = mesh.matrix_world @ f.calc_center_median()
+        if abs(c.x) < 0.09 and z - 0.3 < c.z < z - 0.08 and all(v[dl] and names[max(v[dl].items(), key=lambda kv: kv[1])[0]].startswith("thigh") for v in f.verts):
+            u = f.loops[0][uv].uv
+            cand.append((float(px[min(H - 1, int(u.y * H)), min(W - 1, int(u.x * W))].sum()), u.copy()))
+    cand.sort(key=lambda t: t[0])
+    tex = cand[len(cand) // 2][1]
+    n0 = len(bm.verts)
+    mat = M @ Matrix.Translation((0, y, z - GUSSET[3])) @ Matrix.Diagonal((GUSSET[0], GUSSET[1], GUSSET[2], 1.0))
+    new = bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=1.0, matrix=mat)["verts"]
+    hips = next(i for i, n in names.items() if n == "hips")
+    for v in new:
+        v[dl][hips] = 1.0
+        for f in v.link_faces:
+            f.smooth = True
+            f.material_index = 0
+            for lo in f.loops:
+                lo[uv].uv = tex
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    mesh["gusset"] = 1
+    print(f"  gusset: {len(new)} verts from {n0}, texel of {len(cand)}", flush=True)
+
+
+# Half width, half depth, half height and how far under the hip joints (m).
+GUSSET = (0.06, 0.07, 0.05, 0.075)
+gusset(rig, mesh)
 
 import runner_anim  # noqa: E402
 

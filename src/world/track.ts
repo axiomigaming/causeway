@@ -415,6 +415,9 @@ class TileSystem {
   }
 }
 
+/** The sections the crowns close over, and how much (see canopyAt). */
+const CANOPY: Partial<Record<string, number>> = { forest: 1, forestWall: 0.9, roots: 1, overgrown: 0.8, avenue: 0.7, cutting: 0.5, ravine: 0.5, cliff: 0.3 };
+
 /** World round 27: how far into a world (m) its two hero features stand (in its opening sections). */
 const OPENING_HERO_S = [44, 64];
 
@@ -1146,6 +1149,13 @@ export class Track {
     for (const t of s.tiles) this.tiles.release(t);
     if (!s.tilesGone && s.underOn) for (const t of s.under) this.under.release(t);
     s.variant.inUse--;
+  }
+
+  /** World round 33: how closed the crowns stand over the way at s (0 open sky .. 1), by section, on the tiers that plant them whole. */
+  canopyAt(s: number): number {
+    if (causticUniforms.uDetail.value === 0) return 0;
+    const at = (x: number): number => CANOPY[this.sectionAt(x)?.type as string] ?? 0;
+    return 0.5 * at(s) + 0.25 * (at(s - 8) + at(s + 10));
   }
 
   sectionAt(s: number): SectionInstance | undefined {

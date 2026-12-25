@@ -2541,7 +2541,9 @@ def extra_clips():
             # "Yes!": the fist cocks as he stops, is yanked down with a dip of the knees and a hunch, rebounds;
             # then the breath out, the head dropping, the hands going to the hips. (Not a stare at the sky
             # with the arms hung: it read as a statue.)
-            for fr, ph in ((DECEL + 12, 0), (DECEL + 14, 0), (DECEL + 17, 1), (DECEL + 21, 2), (DECEL + 30, 3)):
+            # (Anim round 11: five frames up into the cock, four down out of it: keyed a frame after the settle's last pose,
+            # the arm went from his side to over his shoulder in one, 102°.)
+            for fr, ph in ((DECEL + 17, 0), (DECEL + 19, 0), (DECEL + 23, 1), (DECEL + 27, 2), (DECEL + 33, 3)):
                 P = {}
                 if ph == 0:
                     # (the chest and head come round toward the lens behind him, so the pump reads)
@@ -2565,7 +2567,7 @@ def extra_clips():
                     for sd in "LR":
                         arm(P, sd, **AKIMBO)
                 key(fr, P)
-            t = DECEL + 30
+            t = DECEL + 33
         else:
             # Hands on the knees, back heaving, eyes up the road.
             # (Down over a third of a second, one breath, and pushed back up as long: he folded from upright and
@@ -2598,7 +2600,7 @@ def extra_clips():
             # A small fist pump: "yes!" — pulled down to the hip twice, a little dip into it.
             # (Big and snappy: cocked high over the head, yanked down to the hip in 3 frames with a deep dip
             # of the knees and a hunch, twice; from the camera behind a smaller one did not read.)
-            for d, ph in ((3, 0), (5, 0), (7, 1), (10, 0), (12, 0), (14, 1), (20, 2)):
+            for d, ph in ((4, 0), (6, 0), (10, 1), (14, 0), (16, 0), (20, 1), (26, 2)):
                 P = {}
                 torso(P, lean=0.35 if ph == 1 else -0.1, look=0.0 if ph == 1 else 0.48, yaw=0.25 if ph == 1 else -0.2)
                 standing(P, wide=0.12, bend=0.36 if ph == 1 else 0.05)
@@ -2611,7 +2613,7 @@ def extra_clips():
                 arm(P, "L", **AKIMBO)
                 standing_turned(P, FACE)
                 key(t + d, P)
-            t += 24
+            t += 30
             hold(t, FACE, lambda P, i: (arm(P, "R", **AKIMBO), arm(P, "L", **AKIMBO)))
             continue
         if lvl == 1:
@@ -4311,7 +4313,7 @@ def crash_clips():
     # (A frame before: the L foot already snatched up off the stone, heel to the seat, to go over.)
     P6 = lerp_pose(loco((CADENCE_F * 5) % 1.0, RUN)[0], P, 0.5)
     # (The foot halfway to its tuck too: from the run's to the catch's in one frame it flicked ~38°.)
-    leg(P6, "L", hip=0.7, knee=1.6, ankle=0.0, toe=0.15)
+    leg(P6, "L", hip=0.55, knee=1.3, ankle=0.1, toe=0.15)
     fkey(6, P6, y=0.98, lift=0.08)
     fkey(7, P, y=1.15, lift=0.1)
     # Pitching over: the R foot flung up behind, the L reaching for a step, the arms going out ahead.
@@ -4601,7 +4603,7 @@ def crash_clips():
     run_keys(1, 3)
     P = {}
     torso(P, lean=-0.15, look=0.25, hp=-0.05)
-    leg(P, "R", hip=0.75, knee=0.25, ankle=-0.3)
+    leg(P, "R", hip=0.75, knee=0.8, ankle=-0.25)
     leg(P, "L", hip=0.1, knee=0.9, ankle=0.2)
     arm(P, "L", fwd=1.1, elbow=0.7, out=0.4, curl=0.2)
     arm(P, "R", fwd=1.0, elbow=0.75, out=0.42, curl=0.2)
@@ -4611,7 +4613,15 @@ def crash_clips():
     # planted ahead at 5 the in-between skimmed it, the foot jumping 22-50 cm a frame at 2 cm up.)
     G4, _ = loco(3 * CADENCE_F, RUN)
     P4 = lerp_pose(G4, P, 0.5)
-    leg(P4, "R", hip=0.62, knee=0.65, ankle=-0.05)
+    leg(P4, "R", hip=0.66, knee=1.4, ankle=-0.05)
+    # (Anim round 11: the knee opens and the hands come forward over the five frames to the reach at 8; in the two to 5
+    # the shin swung 86° in one frame and the arm 61°.)
+    A8 = {}
+    arm(A8, "L", fwd=1.4, elbow=0.4, out=0.3, wrist=-0.4, curl=0.1)
+    arm(A8, "R", fwd=1.35, elbow=0.45, out=0.32, wrist=-0.4, curl=0.1)
+    A3 = {b: G4.get(b, (0.0, 0.0, 0.0)) for b in A8}
+    P4.update(lerp_pose(A3, A8, 0.2))
+    P.update(lerp_pose(A3, A8, 0.42))
     y3 = 2 * V_RUN
     fkey(4, P4, y=0.5 * (y3 + 0.75), lift=0.03)
     fkey(5, P, y=0.75)
@@ -4678,6 +4688,11 @@ def crash_clips():
         if fr >= 5:
             P["neck"] = (0.0, 0.25, 0.0)
             P["head"] = (0.0, 0.25, 0.0)
+        # (Anim round 11: the right arm comes up to guard over the whole run-in; from the stride's back swing in two
+        # frames it went 134°.)
+        g_ = {}
+        arm(g_, "R", fwd=1.2, elbow=1.6, out=0.5, curl=0.8)
+        P.update(lerp_pose({b: P.get(b, (0.0, 0.0, 0.0)) for b in g_}, g_, ease((fr - 1) / 6.0)))
     run_keys(1, 5, arms=glance)
     P, x = loco((CADENCE_F * 6) % 1.0, RUN)
     arm(P, "R", fwd=1.2, elbow=1.6, out=0.5, curl=0.8)
@@ -4781,7 +4796,7 @@ def crash_clips():
     leg(P, "R", hip=0.5, knee=0.95, ankle=0.2)
     leg(P, "L", hip=-0.2, knee=0.7, ankle=0.3)
     arm(P, "L", fwd=1.1, elbow=0.8, out=0.55, curl=0.2)
-    arm(P, "R", fwd=1.0, elbow=0.85, out=0.6, curl=0.2)
+    arm(P, "R", fwd=0.35, elbow=0.95, out=0.55, curl=0.25)  # (on its way up from behind him: at the top by 7)
     fkey(5, P, y=0.75)
     z_fall = floor_z(P, 0.0, 0.75)
     # Falling (gravity from 0.13 s): pitching back and forth, the arms windmilling, the legs kicking.

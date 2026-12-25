@@ -177,3 +177,10 @@ stride too; the log jump's landing stance is solved on the floor (hand_back's `s
 * tools/motion-audit.mjs measures a planted foot by its sole (the heel's or the ball's travel, whichever stands), not the
   ankle, which goes ~3 cm forward over a planted heel. `win<from>-<to> --w N` films any stretch of a run: left cuts at
   win1005-1035 in world 3 (7x) and win1570-1600 in world 6 (23x), a right one at win345-385 in world 6 (1.8x).
+
+## Whole-library scan (anim round 11)
+
+* Every clip's joints were stepped frame by frame for turns out of all proportion to their neighbours: win_pump's fist
+  (102° in a frame out of the stand), fall_pillar_b's shin (86°) and arms, fall_drop's and fall_side_hit's right arm and
+  fall_trip's left shin are now spread over the frames before them. What is left over 50° is a throw or a blow.
+* build_runner.py `gusset`: a patch of the jeans between the thighs, on the hips; the cut that parts the legs left a chink.

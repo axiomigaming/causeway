@@ -4,6 +4,8 @@ export type CamMode = 'title' | 'setup' | 'lead' | 'run' | 'crash' | 'cashout';
 export type CrashShot = 'chasm' | 'gate' | 'rockfall' | 'ledge';
 export type EscapeShot = 'lookback' | 'cheer' | 'salute' | 'leap';
 
+/** Down a flight, how far ahead (s) of his fall his boots are framed. */
+const SINK_LEAD = 0.3;
 /** Round 20: an impact knock is a push over ~1/JOLT_K s (80 ms), not an instant change of velocity. */
 const JOLT_K = 12;
 /** FX round 21: seconds over which the output spring's feed-forward is trusted again after a jump. */
@@ -2021,6 +2023,9 @@ export class CameraRig {
       const sh = down ? Math.min(runnerPos.y + 1.2, Math.max(runnerPos.y + 0.2, crown - 0.4)) : runnerPos.y + 1.2;
       pts[2]!.copy(runnerPos).setY(sh).addScaledVector(this.right, -0.45);
       pts[3]!.copy(runnerPos).setY(sh).addScaledVector(this.right, 0.45);
+      // (Camera round 11: down a flight his boots are framed where they will be once the jerk-limited look has caught
+      // up: it trailed his height, and at the foot of a stair they had left a phone's frame.)
+      if (this.mode === 'run' || this.mode === 'cashout') pts[0]!.y += Math.max(-0.7, this.sinkV * SINK_LEAD);
       const m = this.frameM;
       m.feet = m.head = m.left = m.right = 0;
       m.depth = 0;
@@ -2073,6 +2078,11 @@ export class CameraRig {
       }
       return true;
     };
+    if (rdt > 1e-4) {
+      const vy = this.sinkY === null ? 0 : (runnerPos.y - this.sinkY) / rdt;
+      this.sinkV += ((Math.abs(vy) < 12 ? Math.min(0, vy) : 0) - this.sinkV) * (1 - Math.exp(-rdt * 6));
+      this.sinkY = runnerPos.y;
+    }
     // The limbs' velocities about his body (world, per second of real time), for the lead in
     // measure(). (About the body only: the whole figure carried by a throw is the follow's to lead —
     // leading every limb by the throw's speed panned on past where he landed, off the frame.)
@@ -2303,6 +2313,9 @@ export class CameraRig {
   private limbVel: (THREE.Vector3 | null)[] = [];
   private bodyPrev = new THREE.Vector3();
   private bodyVel = new THREE.Vector3();
+  /** How fast the floor is taking him down (m/s, ≤ 0, smoothed), and his height a frame ago. */
+  private sinkV = 0;
+  private sinkY: number | null = null;
   private bodyPrevOk = false;
   private framePts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   private frameM = { feet: 0, head: 0, left: 0, right: 0, depth: 0, figL: 0, figR: 0 };

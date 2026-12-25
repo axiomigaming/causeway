@@ -577,6 +577,10 @@ export class Game {
   private moodFog = new THREE.Color();
   private moodLeaves = -1;
   private gustPrev = 0;
+  /** World round 33: how far the eye has opened under the trees (0..1), where and when it was last stepped. */
+  private eyeK = 0;
+  private eyeS = -1e9;
+  private eyeT = 0;
   private liftSky = new THREE.Color();
   private liftGround = new THREE.Color();
   private liftSun = new THREE.Color();
@@ -647,7 +651,16 @@ export class Game {
     const gt = this.worldT - this.gustAt;
     const flick = gt >= 0 && gt < 0.45 ? Math.max(Math.exp(-gt * 18), gt > 0.16 ? Math.exp(-(gt - 0.16) * 14) * 0.8 : 0) : 0;
     const f = Math.max(this.lightning(this.worldT, bolts), storm ? flick * this.gustK * 0.8 * ss(0.3, 0.8) : 0);
-    this.hemi.intensity = L.hemiI * (1 - 0.25 * d) * (1 + f * 3.5);
+    // World round 33: the eye opens in the woods. Where the crowns close over the way the frame stood at half the
+    // light of the open causeway, its crowns black (worst on the high tier, whose canopies are whole): the exposure
+    // and the sky's fill come up under the trees over a second or two, and go down again out of them.
+    const eyeTo = this.track.canopyAt(this.s + 6);
+    const jump = Math.abs(this.s - this.eyeS) > 12; // (a new world: no easing in from the last one's)
+    this.eyeS = this.s;
+    this.eyeK += (eyeTo - this.eyeK) * (jump ? 1 : 1 - Math.exp(-Math.min(0.1, Math.max(0, this.worldT - this.eyeT)) * 1.6));
+    this.eyeT = this.worldT;
+    this.post.lookExposure = (L.exposure ?? 1) * (1 + 0.3 * this.eyeK);
+    this.hemi.intensity = L.hemiI * (1 + 0.5 * this.eyeK) * (1 - 0.25 * d) * (1 + f * 3.5);
     this.scene.backgroundIntensity = L.skyI * (1 - 0.35 * d) * (1 + f * 2.5 + 0.1 * g);
     // Camera round 2 (with the character agent): the runner's readability lift takes after the
     // world's own light, so he no longer keeps a fixed glow through the storm, the dusk of the climb

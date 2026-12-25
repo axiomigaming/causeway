@@ -266,7 +266,7 @@ float skyF(vec2 p) { float v = 0.0, a = 0.5; for (int k = 0; k < 5; k++) { v += 
           float dark = smoothstep(0.75, 0.2, skyL / max(hzL, 1e-3)) * smoothstep(0.6, 0.35, skyD.y) * smoothstep(-0.35, -0.05, skyD.y);
           float farL = dot(texColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           float airL = dot(hzCol, vec3(0.2126, 0.7152, 0.0722));
-          texColor.rgb += hzCol * dark * max(0.0, 0.52 - farL / max(airL, 1e-3)) * 0.85;
+          texColor.rgb += hzCol * dark * max(0.0, 0.66 - farL / max(airL, 1e-3)) * 0.85;
         }
         // World round 27 (the owner: the sky and the distance read as a cheap backdrop — a smooth gradient
         // with faint wisps over flat, dark cut-out hills): clouds and mist.

@@ -192,7 +192,7 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
         {
           vec3 lw = inverseTransformDirection(normal, viewMatrix);
           float under = clamp(0.62 - 0.5 * lw.y, 0.0, 1.0);
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.05, 1.15, 0.62) * dot(hemisphereLights[0].skyColor, vec3(0.3333)) * RECIPROCAL_PI * under * mix(0.9, 2.0, smoothstep(0.3, 0.9, vOpen));
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.05, 1.15, 0.62) * dot(hemisphereLights[0].skyColor, vec3(0.3333)) * RECIPROCAL_PI * under * mix(1.9, 3.4, smoothstep(0.3, 0.9, vOpen));
         }
         #endif`,
       )
@@ -210,6 +210,6 @@ export function upgradeLeafMaterial(m: THREE.Material): void {
       );
   };
   const prevKey = sm.customProgramCacheKey?.bind(sm);
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|leaf31`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|leaf33`;
   sm.needsUpdate = true;
 }
