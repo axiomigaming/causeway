@@ -156,7 +156,15 @@ class Builder {
       piece = t.piece.replace(/_trunk$/, '_crown');
       [x, y, z, rotY, s, tilt] = [t.x, t.y, t.z, t.rotY, t.s, t.tilt];
       this.lastTrunk = null;
-    } else if (piece.endsWith('_trunk')) this.lastTrunk = { piece, x, y, z, rotY, s, tilt };
+    } else if (piece.endsWith('_trunk')) {
+      this.lastTrunk = { piece, x, y, z, rotY, s, tilt };
+      // World round 34: a trunk standing in the water has the water breaking round it; it went in along a clean cut.
+      // (No draw from the layout's stream; on land the ring lies under the ground.)
+      if (this.rich && y > WL - 1.6 && y < WL + 0.15) {
+        const r = (piece.startsWith('palm') ? 0.55 : 1.25) * (typeof s === 'number' ? s : s[0]);
+        this.props.push({ piece: 'foam_ring', m: new THREE.Matrix4().makeRotationY(rotY).setPosition(x, WL, z).scale(new THREE.Vector3(r, 1, r)) });
+      }
+    }
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt?.[0] ?? 0, rotY, tilt?.[1] ?? 0, 'YXZ'));
     const sc = typeof s === 'number' ? new THREE.Vector3(s, s, s) : new THREE.Vector3(...s);

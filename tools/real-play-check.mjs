@@ -106,6 +106,16 @@ async function waitPhase(page, ph, ms = 240000) {
   if (ph === 'result') await page.waitForSelector('.result', { timeout: 120000 }).catch(() => {});
 }
 
+/** The round just asked for is under way, or has already fallen (a fall at 1.0x can come and go between two polls). */
+async function waitStarted(page, before, ms = 60000) {
+  try {
+    await page.waitForFunction((id) => { const s = window.__store.getState(); return s.phase === 'running' || (s.phase === 'result' && s.result && s.result.id !== id); }, before, { timeout: ms, polling: 100 });
+  } catch (e) {
+    const h = await page.evaluate(() => window.__store.getState().history.map((r) => [r.id, r.outcome, r.crash]));
+    throw new Error(`no new round after ${before}: ${JSON.stringify(h)}`);
+  }
+}
+
 const cases = {
   async instantFall() {
     const { ctx, page, issues } = await open('qa14-23');
@@ -174,11 +184,12 @@ const cases = {
     // RUN twice, then hammer CASH OUT, then RUN again while the cash-out settles — three times.
     const rounds = [];
     for (let k = 0; k < 3; k++) {
+      const was = (await state(page)).result?.id;
       await page.evaluate(() => {
         void window.__ctl.run();
         void window.__ctl.run();
       });
-      await waitPhase(page, 'running', 60000);
+      await waitStarted(page, was);
       await page.waitForTimeout(1200);
       await page.evaluate(() => {
         for (let i = 0; i < 6; i++) void window.__ctl.cashout();
@@ -189,7 +200,7 @@ const cases = {
       const s = await state(page);
       rounds.push(s.result);
       await page.evaluate(() => void window.__ctl.run()); // RUN AGAIN straight from the result
-      await waitPhase(page, 'running', 60000);
+      await waitStarted(page, s.result.id);
       await page.waitForTimeout(800);
       await page.evaluate(() => void window.__ctl.cashout());
       await waitPhase(page, 'result', 120000);

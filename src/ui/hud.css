@@ -30,7 +30,8 @@
 }
 .hud-slot { height: 24px; display: flex; align-items: center; justify-content: center; gap: 12px; white-space: nowrap; }
 .hud .flare, .hud .getready { font-size: var(--t12); line-height: 16px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-2); }
-.hud .flare { opacity: 0; color: var(--amber-hi); }
+/* (the milestone, for its second and a half: big enough to catch from the corner of the eye) */
+.hud .flare { opacity: 0; color: var(--amber-hi); font-size: var(--t20); line-height: 24px; font-weight: 800; font-stretch: 112%; letter-spacing: 0.02em; text-shadow: 0 1px 3px rgba(8, 6, 4, 0.7), 0 0 14px rgba(8, 6, 4, 0.6); }
 .hud .getready { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.5; } }
 
@@ -48,7 +49,7 @@
   /* cream, warming toward amber as the run climbs: the colour carries the tension */
   /* computed in ui/heat.ts and set per frame (plain rgb(), no color-mix(), no transition) */
   color: var(--heat-ink, var(--text));
-  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 3px rgba(8, 6, 4, 0.45), 0 2px 24px rgba(8, 6, 4, 0.5);
 }
 .hud .mult-glow { display: inline-flex; align-items: baseline; transform-origin: 50% 60%; }
 .hud .mult .mi, .hud .mult .mf { display: inline-block; }
@@ -61,7 +62,7 @@
 .hud .hud-sub { margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 24px; }
 /* (camera round 7: faded while the lens ducks under a beam on a phone: --duck, set by the HUD's tick) */
 .hud .hud-sub > span { opacity: calc(1 - var(--duck, 0)); }
-.hud .hud-sub span { display: inline-flex; align-items: baseline; gap: 8px; font-size: var(--t12); line-height: 16px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--label); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+.hud .hud-sub span { display: inline-flex; align-items: baseline; gap: 8px; font-size: var(--t12); line-height: 16px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(246, 239, 228, 0.86); text-shadow: 0 1px 2px rgba(8, 6, 4, 0.75), 0 0 10px rgba(8, 6, 4, 0.7); }
 .hud .hud-sub b { font-size: var(--t16); line-height: 20px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text); font-variant-numeric: tabular-nums; }
 .hud .hud-sub .ret b { min-width: 4.5em; text-align: left; }
 /* get ready: the figure and its words only. The stake already reads in the plate, and the stake /

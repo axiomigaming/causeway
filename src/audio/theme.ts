@@ -76,6 +76,11 @@ export const ORDERS4: readonly (readonly Seg4[])[] = [
   ['a', 'b', 'c', 'a2'],
 ];
 
+/**
+ * The fanfares' levels, small to big. As recorded they came in 1-2 dB under the run they end (a session measured:
+ * run -17/-18 dB, escape -18.7): the best moment of a round was its quietest. They stand 2-3 dB over it now.
+ */
+const FANFARE_GAIN = [1.6, 1.5, 1.35];
 /** A whole tone: the lift's key change, also applied to the fanfare or sting after a tier-4 run. */
 export const LIFT_RATE = Math.pow(2, 2 / 12);
 
@@ -652,9 +657,9 @@ export class ThemePlayer {
     const n = fanfareFor(tier);
     const rate = lifted ? LIFT_RATE : 1;
     const f = this.buf(`th_win${n}`);
-    this.source(`th_win${n}`, this.sting, at, false, 1, 0, rate);
+    this.source(`th_win${n}`, this.sting, at, false, FANFARE_GAIN[n] ?? 1, 0, rate);
     this.note(at, `fanfare ${n}${lifted ? ' (E)' : ''}`);
-    this.setIdle('th_safe', at + Math.max(1.5, (f?.duration ?? 4) / rate - 1.6), 2.5, 0.85);
+    this.setIdle('th_safe', at + Math.max(1.5, (f?.duration ?? 4) / rate - 1.6), 2.5, 1.05);
     this.mode = 'result';
     return at;
   }

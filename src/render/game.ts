@@ -200,6 +200,17 @@ function boxAtDensity(w: number, h: number, d: number, tile: number): THREE.BoxG
 const BRAKE_AREA = BRAKE_KEYS.slice(1).reduce((a, [u1, v1], i) => a + ((u1 - BRAKE_KEYS[i]![0]) * (v1 + BRAKE_KEYS[i]![1])) / 2, 0);
 /** Tints for the lit dust clouds (multiplied by their sun and shade colours). */
 const DUST_T = new THREE.Color(0.92, 0.76, 0.6);
+const DUST_BASE = DUST_T.clone();
+/**
+ * FX round 34: the dust is the world's own stone, ground up: pale, with a share of the warm earth in it. One tan for
+ * every world, it stood orange between green and grey walls. (Set in place with the world: every puff takes DUST_T.)
+ */
+function setDust(colour: readonly [number, number, number], k: number): void {
+  const m = Math.max(...colour, 1e-3);
+  const y = Math.min(1, 0.72 + 0.4 * (0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]));
+  const c = colour.map((v) => (0.88 * 0.55 + (v / m) * 0.45) * y) as [number, number, number];
+  DUST_T.copy(DUST_BASE).lerp(new THREE.Color(...c), 0.62 * k);
+}
 /** Queue and cloud tag for run-time danger cues (cleared on an escape). */
 const CUE = 1;
 
@@ -571,6 +582,7 @@ export class Game {
     this.sun.shadow.intensity = L.shadow ?? 1;
     causticUniforms.uRainWet.value = L.wet ?? 0;
     this.post.lookExposure = L.exposure ?? 1;
+    setDust(this.track.stone.colour, this.track.stone.k);
   }
 
   private moodSun = new THREE.Color();

@@ -44,7 +44,7 @@ const VERT = /* glsl */ `
     // FX round 9: dust between the lens and the figure thins over him (a soft falloff round his silhouette's
     // ellipse), so a cloud never hides him; dust behind him is untouched.
     vFig = (gl_Position.xy / max(gl_Position.w, 1e-3) - uFig.xy) / max(uFig.zw, vec2(1e-3));
-    vFront = uFigK.y * smoothstep(-0.3, 0.8, uFigK.x - depth0);
+    vFront = uFigK.y * smoothstep(-0.9, 0.5, uFigK.x - depth0);
     #include <fog_vertex>
   }`;
 
@@ -76,7 +76,7 @@ const FRAG = /* glsl */ `
     // Back-lit: the thin edges of the cloud catch the light.
     col += uSunCol * vTint * uBack * (1.0 - smoothstep(0.0, 0.55, d)) * 0.9;
     float a = smoothstep(0.0, 0.65, d) * 0.9 * vA;
-    a *= 1.0 - 0.85 * vFront * (1.0 - smoothstep(0.7, 1.9, length(vFig)));
+    a *= 1.0 - 0.94 * vFront * (1.0 - smoothstep(0.8, 2.1, length(vFig)));
     gl_FragColor = vec4(col, a);
     #include <fog_fragment>
   }`;

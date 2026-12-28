@@ -94,14 +94,20 @@ export const groundWater = (toWater: number) => WL + toWater;
 /**
  * The ground mesh for a section of `len` m. At an end with no land beyond it (`rampIn` at z = 0,
  * `rampOut` at z = −len) the ground shelves down into the water over ~7 m, its shoreline ragged.
+ * World round 34: beside the way it shelves past the section's end, not before it: whatever is planted sits on
+ * groundY, which knows nothing of the shore, and in the last metres before the water trunks and bushes hung in
+ * the air over it. (Under the way itself it ends where it did: the next section has its own footing, or its pit.)
  */
+const SHORE_OUT = 4.5;
 export function makeGroundGeometry(kind: GroundKind, len: number, rampIn: boolean, rampOut: boolean, toWater = 0, seed = 0, lower = 0): THREE.BufferGeometry {
   const xs: number[] = [];
   for (let x = -60; x <= 60.001; x += x < -14 || x >= 14 ? 3 : 1) xs.push(x);
   const zs: number[] = [];
   const nz = Math.max(4, Math.round(len / 1.5));
   // A metre past each end, under the neighbour's first tiles (no seam at the joint).
+  if (rampIn) for (let z = 1 + SHORE_OUT; z > 1.2; z -= SHORE_OUT / 3) zs.push(z);
   for (let k = 0; k <= nz; k++) zs.push(1 - ((len + 2) * k) / nz);
+  if (rampOut) for (let k = 1; k <= 3; k++) zs.push(-len - 1 - (SHORE_OUT * k) / 3);
   const water = groundWater(toWater) - 0.9;
   const pos: number[] = [];
   for (const z of zs) {
@@ -109,10 +115,12 @@ export function makeGroundGeometry(kind: GroundKind, len: number, rampIn: boolea
       let y = groundY(kind, x, z, len, lower);
       // Under the causeway itself the ground stays below the footing.
       if (Math.abs(x) < 2.9) y = Math.min(y, -0.45);
-      const ragged = 2 + 4 * vnoise(x * 0.21 + 9.0, seed * 0.37);
+      const out = smooth(3.0, 4.2, Math.abs(x));
+      const ragged = 2 + (4 - 1.5 * out) * vnoise(x * 0.21 + 9.0, seed * 0.37);
+      const o = SHORE_OUT * out;
       // Distances in from each end (positive inside the section).
-      if (rampIn) y = y + (water - y) * (1 - smooth(-1, ragged + 3, -z));
-      if (rampOut) y = y + (water - y) * (1 - smooth(-1, ragged + 3, z + len));
+      if (rampIn) y = y + (water - y) * (1 - smooth(-1 - o, ragged + 3 - o, -z));
+      if (rampOut) y = y + (water - y) * (1 - smooth(-1 - o, ragged + 3 - o, z + len));
       pos.push(x, y, z);
     }
   }
@@ -192,7 +200,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       float blk = gH(floor(bp) + 0.5), blk2 = gH(floor(bp * 2.6 + 4.0) + 0.5);
       vec3 rock = mix(vec3(0.25, 0.215, 0.175), vec3(0.36, 0.32, 0.265), strata * 0.2 + b1 * 0.35 + b2 * 0.45) * (0.72 + 0.36 * blk + 0.18 * blk2) * (0.7 + 0.35 * b1 + 0.25 * b2);
       // (World round 25: the ledge where a bed ends in shadow, and the face a little darker: it read pale.)
-      rock *= mix(1.0, 0.8, smoothstep(0.78, 0.98, fract(bed)) * smoothstep(0.4, 0.7, b1));
+      rock *= mix(1.0, 0.8, smoothstep(0.6, 0.9, fract(bed)) * (1.0 - smoothstep(0.9, 1.0, fract(bed))) * smoothstep(0.4, 0.7, b1));
       float cav = uDetailReady > 0.0 ? texture2D(uDetailMap, rp * 0.45).b : 0.6;
       rock *= 0.55 + 0.75 * cav;
       // World round 26: weathering — dark varnish streaks running down the face, vertical joints in
@@ -259,14 +267,19 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         a = (t1.rg * 2.0 - 1.0) + (t2.rg * 2.0 - 1.0) * 0.5;
       }
       float bed = vGW.y * 1.3 + gN(vec2(vGW.y * 0.33, 1.7)) * 2.6 + gN(rp * vec2(0.18, 0.5)) * 2.2 + gN(rp * 0.9) * 0.5;
-      float ledge = smoothstep(0.78, 0.98, fract(bed));
-      vec3 dW = tU * a.x * 0.9 + tV * (a.y * 0.9 + ledge * 1.4);
+      // (World round 34: broken along its length and rounded over: whole, and stepping at every bed's end, the ledges
+      // ran across a sunlit bank as fine pale parallel lines, the contours of a map.)
+      float fb = fract(bed);
+      float ledge = smoothstep(0.5, 0.86, fb) * (1.0 - smoothstep(0.86, 1.0, fb)) * smoothstep(0.42, 0.72, gN(rp * vec2(0.55, 0.9) + 31.0));
+      vec2 lp = rp * 0.9 + 3.0;
+      float l0 = gN(lp) + 0.5 * gN(lp * 2.7), lx = gN(lp + vec2(0.25, 0.0)) + 0.5 * gN(lp * 2.7 + vec2(0.675, 0.0)), ly = gN(lp + vec2(0.0, 0.25)) + 0.5 * gN(lp * 2.7 + vec2(0.0, 0.675));
+      vec3 dW = tU * (a.x * 1.1 - (lx - l0) * 1.1) + tV * (a.y * 1.1 + ledge * 0.9 - (ly - l0) * 1.1);
       float kb = stN * (1.0 - smoothstep(12.0, 70.0, length(vViewPosition)));
       normal = normalize(normal + (mat3(viewMatrix) * dW) * kb);
     }
   }`,
       );
   };
-  m.customProgramCacheKey = () => 'ground27';
+  m.customProgramCacheKey = () => 'ground34';
   return m;
 }
