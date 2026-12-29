@@ -719,7 +719,7 @@ export class CameraRig {
         // At 5.4 m the high pass looked straight into the crowns of the arches over the road (7–8 m):
         // big soft blocks across the top of the frame. It rides above them instead.
         const tall = Math.min(1, Math.max(0, (1 - this.camera.aspect) / 0.5));
-        fov = this.shot(runnerPos, {
+        const pass: Frame = {
           // (Camera round 3: and 1.4 m nearer him on a tall screen. The title keeps his boots in the
           // band over its copy, which tilts the lens up as far as his depression angle asks; from
           // nearer and as high, that angle is steeper, the horizon rides higher, the karst is small.)
@@ -737,7 +737,21 @@ export class CameraRig {
           lUp: lerp(0.4, 1.55, c) - 2.4 * tall * (1 - c),
           focus: 0,
           fov: lerp(50, 44, c),
-        });
+        };
+        // A phone held upright: the copy covers the lower half (Title.tsx reports it), and from the high
+        // pass he stood behind its buttons. There the move is a lower, closer one in the half left free:
+        // he stands whole over the headline, the way and the ruins open above his shoulders.
+        const half: Frame = {
+          along: lerp(-7.0, -3.5, c),
+          lat: lerp(-0.35, -0.95, c) + drift * 0.6,
+          up: lerp(3.5, 1.55, c),
+          lAlong: lerp(22, 6, c),
+          lLat: lerp(0.1, 0.5, c),
+          lUp: lerp(-2.0, 0.6, c),
+          focus: 0,
+          fov: lerp(50, 46, c),
+        };
+        fov = this.shot(runnerPos, mixFrame(pass, half, tall * Math.min(1, this.insetBottom / 0.4)));
         break;
       }
       case 'setup': {
@@ -1328,9 +1342,10 @@ export class CameraRig {
     // 6.5 m out on the high pass (the floor is ≥ 9 m below it there), ~1.5 m on the low pass.
     // The setup on a wide screen stands back down the corridor: the walls right beside the lens are
     // clipped the same way (nothing it frames is nearer than ~40 % of the way to the runner).
+    // (The upright phone's low title pass has no arch under the lens, and the road at its feet in frame: nearer.)
     if (this.mode === 'title' || this.mode === 'setup') {
       const d = this.camera.position.distanceTo(this.tmp.copy(runnerPos).setY(runnerPos.y + 1));
-      this.camera.near = this.mode === 'title' ? Math.min(6.5, Math.max(0.1, 0.55 * d)) : Math.min(3.5, Math.max(0.1, 0.4 * d));
+      this.camera.near = this.mode === 'title' ? Math.min(6.5, Math.max(0.1, (this.insetBottom > 0.2 && this.camera.aspect < 1 ? 0.27 : 0.55) * d)) : Math.min(3.5, Math.max(0.1, 0.4 * d));
     } else this.camera.near = 0.1;
     // The game's own corrections (the ceiling, the guard that draws a lens out of a wall) act on
     // the shot before the output spring, so they too are jerk-limited.
@@ -1956,7 +1971,7 @@ export class CameraRig {
     // Beside the column, the free band is the full height under the top bar (the shift eases to 0).
     // (The title stands his boots clear of its footer line, a little higher than the dock margin.)
     // (Camera round 2, QA hunt: and clear of the letterbox — at the 30× escape his head went under the top bar.)
-    const lo = Math.max(THREE.MathUtils.lerp(-1 - 2 * s + 2 * this.insetBottom + (this.mode === 'title' ? 0.24 : 0.11), -1 - 2 * s + 0.08, side) + (this.mode === 'cashout' ? 0.08 : 0), -1 - 2 * s + 2 * this.bars + 0.04); // (the slide's legs swing out: footroom too)
+    const lo = Math.max(THREE.MathUtils.lerp(-1 - 2 * s + 2 * this.insetBottom + (this.mode === 'title' ? (this.insetBottom > 0 ? 0.06 : 0.24) : 0.11), -1 - 2 * s + 0.08, side) + (this.mode === 'cashout' ? 0.08 : 0), -1 - 2 * s + 2 * this.bars + 0.04); // (the slide's legs swing out: footroom too)
     // (Round 20: the celebration's leaps and raised arms move faster than the jerk-limited lens
     // turns: the cash-out keeps more headroom so the lag never takes his head or hands off the frame.)
     const head = this.mode === 'cashout' ? 0.14 : 0;

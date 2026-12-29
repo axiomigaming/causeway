@@ -18,6 +18,7 @@ export function bakeVertices(kit: Kit): void {
     const key = kit.matOf.get(name);
     if ((key === 'stoneA' || key === 'stoneB' || key === 'glyph') && !g.getAttribute('aBlock')) {
       g.setAttribute('aBlock', new THREE.BufferAttribute(blocksOf(g), 1));
+      if (name.startsWith('facade_')) sinkCores(g, 1.6);
       if (key !== 'glyph') feedCores(g, name.startsWith('facade_') ? 1.6 : 2.5);
     }
     if (key === 'leaf' && !g.getAttribute('aDeep')) g.setAttribute('aDeep', new THREE.BufferAttribute(deepOf(g), 1));
@@ -81,6 +82,35 @@ function feedCores(g: THREE.BufferGeometry, big: number): void {
     }
   }
   uv.needsUpdate = true;
+}
+
+/**
+ * The ruined facades' upper cores were cut to the whole storey, 1 to 2.7 m over the courses still standing round
+ * them: bare dark slabs against the sky behind the wall. A core stops below the blocks beside it.
+ */
+function sinkCores(g: THREE.BufferGeometry, big: number): void {
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const idx = g.index;
+  if (!idx) return;
+  const P = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const at = (i: number) => `${Math.round(pos.getX(i) * 500)},${Math.round(pos.getY(i) * 500)},${Math.round(pos.getZ(i) * 500)}`;
+  const core = new Set<string>();
+  for (let t = 0; t + 2 < idx.count; t += 3) {
+    for (let k = 0; k < 3; k++) P[k]!.fromBufferAttribute(pos, idx.getX(t + k));
+    if (0.5 * P[1]!.sub(P[0]!).cross(P[2]!.sub(P[0]!)).length() > big) for (let k = 0; k < 3; k++) core.add(at(idx.getX(t + k)));
+  }
+  const own: number[] = [];
+  const rest: number[] = [];
+  for (let i = 0; i < pos.count; i++) (core.has(at(i)) ? own : rest).push(i);
+  const tops = own.map((i) => {
+    let top = -Infinity;
+    for (const j of rest) if (Math.abs(pos.getX(j) - pos.getX(i)) < 0.4 && pos.getY(j) > top) top = pos.getY(j);
+    return top;
+  });
+  own.forEach((i, k) => {
+    if (Number.isFinite(tops[k]) && pos.getY(i) > tops[k]! - 0.3) pos.setY(i, tops[k]! - 0.3);
+  });
+  pos.needsUpdate = true;
 }
 
 const frac = (x: number) => x - Math.floor(x);

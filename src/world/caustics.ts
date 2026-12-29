@@ -526,6 +526,20 @@ const FRAG_FAMILY = /* glsl */ `
   #endif
 }`;
 
+/**
+ * What a dark underside reflects is the block under it, not the environment map's water and sky: with no
+ * light of its own to hide it, that reflection turned the beds of the courses a petrol blue.
+ */
+const FRAG_BED = /* glsl */ `
+{
+  float bed = smoothstep(0.15, 0.75, -vWetN.y);
+  float dark = 1.0 - smoothstep(0.015, 0.075, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
+  reflectedLight.indirectSpecular *= 1.0 - 0.92 * max(bed, 0.8 * dark);
+  // (What it does get is the sunlit course below: a little warm bounce, so a bed is dark, not a black slot.)
+  reflectedLight.indirectDiffuse += vec3(0.034, 0.026, 0.018) * bed * dark;
+}
+`;
+
 /** Patch a standard material (once). Chains any existing onBeforeCompile. */
 export function patchWetStone(m: THREE.Material, caustics = true, moss = false, detail = 0, puddles = false, edges = false, far = false, family = 1, vary = 1, blocks = false, calm = false): void {
   const sm = m as THREE.MeshStandardMaterial;
@@ -560,9 +574,9 @@ export function patchWetStone(m: THREE.Material, caustics = true, moss = false, 
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${detail > 0 ? FRAG_DETAIL : ''}\n${puddles ? FRAG_PUDDLE_LEVEL : ''}\n${FRAG_SPEC_AA}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAG_WET}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${caustics ? FRAG_CAUSTIC : ''}`)
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${edges ? '' : FRAG_GLINT}`);
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${edges ? '' : FRAG_BED + FRAG_GLINT}`);
   };
-  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet33${blocks ? 'b' : ''}${calm ? 'q' : ''}${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
+  sm.customProgramCacheKey = () => `${prevKey?.() ?? ''}|wet34${blocks ? 'b' : ''}${calm ? 'q' : ''}${caustics ? 'c' : ''}${moss ? 'm' : ''}${puddles ? 'p' : ''}${edges ? 'e' : ''}${far ? 'f' : ''}${detail}|${family}|${vary}`;
   sm.needsUpdate = true;
 }
 

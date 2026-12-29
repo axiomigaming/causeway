@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { useCtl } from './context';
 import { Logo } from './Logo';
@@ -23,6 +23,27 @@ export function Title({ onLeave }: { onLeave?: () => void }) {
     }, 520);
   };
 
+  // On an upright phone the copy stands over the lower half of the world: the lens composes for the rest
+  // (cameraRig 'title'). Beside or over the middle of a wide screen it covers no band.
+  const copy = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = copy.current;
+    if (!el || !ctl) return;
+    const report = () => {
+      const top = el.getBoundingClientRect().top;
+      const upright = window.innerWidth <= 760 && window.innerHeight > window.innerWidth * 1.2 && top > window.innerHeight * 0.3;
+      ctl.game.rig.setInsets(0, upright ? window.innerHeight - top : 0, window.innerHeight);
+    };
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    window.addEventListener('resize', report);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', report);
+    };
+  }, [ctl]);
+
   // Space on the title takes the same way out as the button (the copy leaves, the veil dips).
   useEffect(() => {
     const go = () => enter();
@@ -37,7 +58,7 @@ export function Title({ onLeave }: { onLeave?: () => void }) {
       <div className="scrim-left" />
       <div className="scrim-foot" />
       <section className={`title${leaving ? ' leaving' : ''}`} aria-labelledby="wordmark">
-        <div className="title-inner">
+        <div className="title-inner" ref={copy}>
           <div className="eyebrow">A crash game in the sunken ruins</div>
           <h1 className="wordmark" id="wordmark" aria-label="Causeway">
             <Logo />
