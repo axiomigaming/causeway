@@ -32,7 +32,7 @@ export function Title({ onLeave }: { onLeave?: () => void }) {
     const report = () => {
       const top = el.getBoundingClientRect().top;
       const upright = window.innerWidth <= 760 && window.innerHeight > window.innerWidth * 1.2 && top > window.innerHeight * 0.3;
-      ctl.game.rig.setInsets(0, upright ? window.innerHeight - top : 0, window.innerHeight);
+      ctl.game.rig.setInsets(0, upright ? window.innerHeight - top : 0, window.innerHeight, true);
     };
     report();
     const ro = new ResizeObserver(report);

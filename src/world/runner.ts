@@ -338,7 +338,9 @@ function liftRunner(m: THREE.MeshStandardMaterial): void {
         #if NUM_DIR_LIGHTS > 0
         {
           // Wrap: the sun reaches a little past the terminator through the skin, reddened (light that has
-          // travelled under it). Only past the terminator (the lit side has its own light), and only where
+          // travelled under it). It fades into the lit side as the sun's own light takes over (cut off at the
+          // terminator, the first lit facets stood paler and greyer than the shade beside them: torn
+          // specks on the brow, the temple and the nose), and it comes only where
           // the world does not shade him: the shadow test is moved ${SKIN_SHADOW_SLACK} m sunward, past
           // his own body (which always shades the far side), so a wall or a crown still puts it out.
           DirectionalLight dl;
@@ -348,7 +350,7 @@ function liftRunner(m: THREE.MeshStandardMaterial): void {
             {
             dl = directionalLights[i];
             float nl = dot(geometryNormal, dl.direction);
-            float wrap = nl < 0.0 ? saturate((nl + 0.45) / 1.45) : 0.0;
+            float wrap = saturate((nl + 0.45) / 1.45) - saturate(nl);
             // (The sun only: three puts the shadow-casting light first; the bounce fill behind the lens gets none.)
             float vis = UNROLLED_LOOP_INDEX == 0 ? 1.0 : 0.0;
             #if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )

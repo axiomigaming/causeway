@@ -282,7 +282,7 @@ export class CameraRig {
    */
   qaSteps = 0;
   private qaSnap: Map<string, unknown>;
-  private static readonly QA_KEEP = new Set(['mode', 'free', 'insetTop', 'insetBottom', 'shiftTarget', 'uiCol', 'uiTopBar', 'motionScale', 'shakeEnabled', 'wallClock', 'qaSteps', 'bars', 'realDt', 'lastWall', 'camera']);
+  private static readonly QA_KEEP = new Set(['mode', 'titleBand', 'heightPx', 'free', 'insetTop', 'insetBottom', 'shiftTarget', 'uiCol', 'uiTopBar', 'motionScale', 'shakeEnabled', 'wallClock', 'qaSteps', 'bars', 'realDt', 'lastWall', 'camera']);
   private qaState(): Map<string, unknown> {
     const out = new Map<string, unknown>();
     for (const [k, v] of Object.entries(this)) {
@@ -1221,6 +1221,7 @@ export class CameraRig {
   }
 
   update(dt: number, runnerPos: THREE.Vector3, runnerYaw: number, intensity: number): void {
+    if (this.titleBand && this.mode !== 'title') this.setInsets(0, 0, this.heightPx);
     this.t += dt;
     this.modeT += dt;
     // The game clamps a frame to 50 ms of presentation time. On a device (or a capture) running at a
@@ -1363,13 +1364,16 @@ export class CameraRig {
   private setupHigh = 0;
   private shiftTarget = 0;
   /** Compose for the part of the screen the interface leaves free (px covered at top/bottom). */
-  setInsets(top: number, bottom: number, heightPx: number): void {
+  setInsets(top: number, bottom: number, heightPx: number, forTitle = false): void {
+    this.titleBand = forTitle;
     this.shiftTarget = Math.min(0.32, Math.max(-0.1, (bottom - top) / 2 / Math.max(1, heightPx)));
     this.free = Math.min(1, Math.max(0.3, 1 - (Math.max(0, top) + Math.max(0, bottom)) / Math.max(1, heightPx)));
     this.insetTop = Math.min(0.45, Math.max(0, top / Math.max(1, heightPx)));
     this.insetBottom = Math.min(0.6, Math.max(0, bottom / Math.max(1, heightPx)));
     this.heightPx = Math.max(1, heightPx);
   }
+  /** The insets in force are the title copy's: they go with it. */
+  private titleBand = false;
   private heightPx = 844;
   /** Fraction of the screen height the interface leaves free (1 with no insets). */
   private free = 1;
