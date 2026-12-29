@@ -204,32 +204,39 @@ export function gaitDriveFloor(speed: number, max: number): number {
 const IDLES = ['idle', 'idle_b', 'idle_c'] as const;
 const ONE_SHOT = new Set<string>(['start', 'fall_start', 'fall_chasm', 'fall_chasm_b', 'fall_gate', 'fall_gate_b', 'fall_rock', 'fall_rock_b', 'fall_pillar', 'fall_pillar_b', 'fall_trip', 'fall_side_hit', 'fall_drop', 'win', 'win_cheer', 'win_salute', 'win_leap', 'win_slide', 'fall_ledge', 'win_pump', 'win_cheer_big', 'jump_log', 'leap_gap', 'slide', 'vault', 'turn_cut_L', 'turn_cut_R', 'stumble_land']);
 /** Foot plants inside one-shot clips (seconds, foot, strength 0..1). Skids read heavier. (Anim round 9: the escapes'
- * on their clips as they strike: the brake's right, left, right, the left set down beside it, the turn's steps.) */
+ * on their clips as they strike: the brake's right, left, right, the left set down beside it, the turn's steps.)
+ * (Round 33: measured again on the shipped clips. The moves and the falls join the stride on a left strike: that step
+ * is their first, on their first frame; it was called at the push-off, 0.15 s late, or not at all. A last strike that
+ * falls inside the cross-fade back to the run is carried over it, see `tail`.) */
 const EVENTS: Record<string, [number, Foot, number][]> = {
-  start: [[0.21, 'L', 0.45], [0.37, 'R', 0.8], [0.6, 'L', 0.7], [0.9, 'R', 0.65], [1.12, 'L', 0.6]],
-  win: [[0.2, 'R', 0.5], [0.4, 'L', 0.35], [0.6, 'R', 0.25]],
-  fall_chasm: [[0.12, 'L', 1], [0.28, 'R', 0.9]],
-  fall_gate: [[0.13, 'L', 0.9], [0.5, 'R', 0.55], [0.7, 'L', 0.5], [0.9, 'R', 0.4]],
-  fall_rock: [[0.12, 'L', 0.8], [0.45, 'R', 0.4]],
-  fall_start: [[0.38, 'L', 0.5], [0.6, 'R', 0.5]],
-  fall_chasm_b: [[0.12, 'L', 1], [0.3, 'R', 0.9], [0.52, 'L', 0.6]],
-  fall_gate_b: [[0.15, 'L', 0.9], [0.5, 'R', 0.6], [0.8, 'L', 0.5]],
-  fall_rock_b: [[0.12, 'L', 0.8], [0.3, 'R', 0.6], [0.52, 'L', 0.7]],
+  start: [[0.24, 'L', 0.45], [0.37, 'R', 0.8], [0.6, 'L', 0.7], [0.9, 'R', 0.65]],
+  win: [[0.12, 'R', 0.5], [0.33, 'L', 0.35], [0.75, 'L', 0.25], [0.77, 'R', 0.25]],
+  fall_chasm: [[0.015, 'L', 1], [0.1, 'R', 0.9], [0.65, 'L', 0.5], [0.8, 'R', 0.5]],
+  fall_gate: [[0.015, 'L', 0.9], [0.5, 'L', 0.55], [0.6, 'R', 0.5], [0.79, 'L', 0.45], [0.84, 'R', 0.4]],
+  fall_rock: [[0.015, 'L', 0.8], [0.19, 'L', 0.4]],
+  fall_start: [[0.015, 'L', 0.5], [0.25, 'L', 0.4], [0.33, 'R', 0.45], [0.53, 'L', 0.5], [0.72, 'R', 0.4]],
+  fall_chasm_b: [[0.015, 'L', 1], [0.1, 'R', 0.9], [0.3, 'L', 0.6]],
+  fall_gate_b: [[0.015, 'L', 0.9], [0.22, 'L', 0.5], [1.15, 'R', 0.45]],
+  fall_rock_b: [[0.015, 'L', 0.8], [0.35, 'R', 0.6], [0.68, 'L', 0.6], [0.88, 'R', 0.4]],
   win_cheer: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.633, 'R', 0.2], [2.833, 'L', 0.2], [3.033, 'R', 0.2], [3.233, 'L', 0.2]],
   win_pump: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.267, 'R', 0.2], [2.467, 'L', 0.2], [2.667, 'R', 0.2], [2.867, 'L', 0.2]],
   win_cheer_big: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.633, 'R', 0.2], [2.833, 'L', 0.2], [3.033, 'R', 0.2], [3.233, 'L', 0.2], [4.200, 'L', 0.7], [4.210, 'R', 0.7], [4.770, 'L', 0.7], [4.780, 'R', 0.7]],
-  jump_log: [[0.167, 'L', 0.6], [0.767, 'R', 1], [1.054, 'L', 0.6]],
-  leap_gap: [[0.2, 'L', 0.7], [0.7, 'L', 1], [0.96, 'R', 0.9]],
-  slide: [[0.4, 'L', 0.6], [0.833, 'L', 0.7], [1.09, 'R', 0.5]],
-  vault: [[0.167, 'L', 0.6], [0.467, 'R', 0.3], [0.767, 'L', 0.9]],
-  // (The cut's next strike, 0.52 s, falls just inside the cross-fade back to the run: called as the clip hands over.)
-  turn_cut_L: [[0.267, 'R', 0.85], [0.495, 'L', 0.6]],
-  turn_cut_R: [[0.267, 'L', 0.85], [0.495, 'R', 0.6]],
+  jump_log: [[0.015, 'L', 0.65], [0.767, 'R', 1], [1.04, 'L', 0.6]],
+  leap_gap: [[0.015, 'L', 0.7], [0.7, 'L', 1], [0.95, 'R', 0.9]],
+  slide: [[0.015, 'L', 0.6], [0.4, 'L', 0.4], [0.84, 'L', 0.7], [1.09, 'R', 0.5]],
+  vault: [[0.015, 'L', 0.6], [0.467, 'R', 0.3], [0.767, 'L', 0.9], [1.03, 'R', 0.6]],
+  turn_cut_L: [[0.267, 'R', 0.85], [0.52, 'L', 0.6]],
+  turn_cut_R: [[0.267, 'L', 0.85], [0.52, 'R', 0.6]],
   stumble_land: [[0.067, 'R', 1], [0.267, 'L', 0.8], [0.56, 'R', 0.5]],
   win_salute: [[0.267, 'R', 0.6], [0.533, 'L', 0.5], [0.9, 'R', 0.55], [1.2, 'L', 0.3], [2.100, 'R', 0.2], [2.300, 'L', 0.2], [2.500, 'R', 0.2], [2.700, 'L', 0.2]],
   win_leap: [[0.17, 'R', 0.6], [0.3, 'L', 0.8], [0.9, 'L', 1], [0.93, 'R', 0.8], [2.667, 'R', 0.2], [2.867, 'L', 0.2], [3.067, 'R', 0.2], [3.267, 'L', 0.2]],
-  win_slide: [[0.13, 'R', 0.6], [0.27, 'L', 1], [1.03, 'R', 0.5], [1.23, 'L', 0.5], [2.067, 'R', 0.2], [2.267, 'L', 0.2], [2.467, 'R', 0.2], [2.667, 'L', 0.2]],
-  fall_ledge: [[0.17, 'L', 0.9]],
+  win_slide: [[0.1, 'R', 0.6], [0.16, 'L', 1], [0.94, 'L', 0.5], [1.12, 'R', 0.5], [2.067, 'R', 0.2], [2.267, 'L', 0.2], [2.467, 'R', 0.2], [2.667, 'L', 0.2]],
+  fall_pillar: [[0.015, 'L', 0.8], [0.2, 'R', 0.6], [0.43, 'L', 0.5], [0.65, 'R', 0.45]],
+  fall_pillar_b: [[0.015, 'L', 0.8], [0.83, 'L', 0.4]],
+  fall_side_hit: [[0.015, 'L', 0.8], [0.85, 'L', 0.4]],
+  fall_trip: [[0.015, 'L', 0.7], [0.37, 'L', 0.5]],
+  fall_drop: [[0.015, 'L', 0.8], [0.13, 'R', 0.7], [0.18, 'L', 0.4]],
+  fall_ledge: [[0.015, 'L', 0.9], [0.32, 'R', 0.45], [0.38, 'L', 0.4]],
 };
 
 /** Spring-driven cloth bones (three strips the dots from the Blender names). */
@@ -585,6 +592,9 @@ export class Runner {
   private beatOut = false;
   private beatGain = 1;
   private eventT = 0;
+  /** The strikes a move leaves to the cross-fade back into the run (seconds to go, foot, strength). */
+  private tail: [number, Foot, number][] = [];
+  private stepAt: Record<Foot, number> = { L: -1, R: -1 };
   onFootstep: (foot: Foot, strength: number) => void = () => {};
   /**
    * What is underfoot. On 'wood' (rope bridges, plank walks) each footfall flexes the boards: the body
@@ -927,9 +937,11 @@ export class Runner {
       this.liftCarryV = this.obstLiftV;
     }
     this.obstLift = this.obstLiftV = 0;
+    const rate = Math.max(0.2, this.actions.get(this.current)?.timeScale ?? 1);
+    this.tail = name === 'run' ? (EVENTS[this.current] ?? []).filter(([at]) => at > this.eventT && at < this.eventT + 0.14).map(([at, foot, s]) => [(at - this.eventT) / rate, foot, s]) : [];
     this.current = name;
     this.fade = Math.max(0.001, fade);
-    this.eventT = offset;
+    this.eventT = offset > 0 && offset < 0.04 ? 0 : offset;
     if (name !== 'run' && (this.busy() || this.catchT >= 0)) this.beatOut = true;
     if (name === 'run') {
       for (const k of GAITS) this.actions.get(k)?.play();
@@ -1216,6 +1228,10 @@ export class Runner {
 
     // Footfalls.
     const k = Math.min(1, speed / 10);
+    if (this.tail.length) {
+      for (const e of this.tail) if ((e[0] -= dt) <= 0) this.step(e[1], e[2] * Math.max(0.35, k));
+      this.tail = this.tail.filter((e) => e[0] > 0);
+    }
     if (this.current === 'run' && gaitW > 0.5) {
       if (prevPhase > this.phase) this.step('L', k);
       else if (prevPhase < 0.5 && this.phase >= 0.5) this.step('R', k);
@@ -1348,6 +1364,8 @@ export class Runner {
 
   /** A footfall: on planks the boards give under it (see plank in overlays); then the world's cue. */
   private step(foot: Foot, k: number): void {
+    if (this.t - this.stepAt[foot] < 0.15 && this.t >= this.stepAt[foot]) return; // (one strike, called by the move and by the stride both)
+    this.stepAt[foot] = this.t;
     if (this.surface === 'wood') this.plankV -= 0.32 * Math.min(1, k + 0.3);
     this.onFootstep(foot, k);
   }
