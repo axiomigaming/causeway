@@ -7,6 +7,7 @@ import { Obstacles, type Obstacle, type ObstacleKind } from './obstacles';
 import { Landmarks } from './landmarks';
 import { STONES, STYLES, type LandmarkKind, type StoneFamily, type WorldStyle } from './style';
 import { PATH_HALF, TURN_R } from './sections';
+import { kitPointsOf, settleHangers } from './hangers';
 import { buildLayout, isLand, isWaterPiece, LAND_TYPES, nextType, THEMES, type Layout, type SectionType } from './sections';
 import { makeGroundGeometry, makeGroundMaterial } from './land';
 import { LOOKS, type Look } from './look';
@@ -529,6 +530,7 @@ export class Track {
         // Round 11 crescendo: variants run from intact (0) to ruined (1); see spawn().
         const ruin = n > 1 ? i / (n - 1) : 0;
         const layout = buildLayout(type, `${type}#${i}`, density, undefined, ruin);
+        settleHangers(layout, this.points);
         const full = density.foliage >= 1 && density.scenery >= 1;
         const solidLayout = full ? layout : buildLayout(type, `${type}#${i}`, { foliage: 1, scenery: 1 }, undefined, ruin);
         list.push({ layout, solidLayout, key: `${type}#${i}`, ...this.mergeVariant(layout), inUse: 0 });
@@ -542,6 +544,7 @@ export class Track {
   }
 
   private retired: THREE.Group[] = [];
+  private points = kitPointsOf(() => this.kit.geo);
   /** World round 21: the forest floor (one material for every land section). */
   private groundMat = makeGroundMaterial();
   /** The variants of this world's last ten sections (spreads the repeats; never follows the despawn). */
@@ -695,6 +698,7 @@ export class Track {
     // or as near as the section reaches: the far end of each, mostly.)
     const opts = { heroAt: [OPENING_HERO_S[Math.min(nth, OPENING_HERO_S.length - 1)]! - this.path.length] };
     const layout = buildLayout(type, seed, this.density, undefined, ruin, opts);
+    settleHangers(layout, this.points);
     const full = this.density.foliage >= 1 && this.density.scenery >= 1;
     const solidLayout = full ? layout : buildLayout(type, seed, { foliage: 1, scenery: 1 }, undefined, ruin, opts);
     const merged = this.mergeVariant(layout);
